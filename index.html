@@ -541,7 +541,7 @@ function renderTabs(){
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-p]');if(!b)return;go(b.dataset.p)});
 function go(p){if(role==='ex')p='EX';page=p;editing=null;editItem=null;try{localStorage.setItem(KEY+'-page',p)}catch(e){}renderTabs();render();window.scrollTo(0,0)}
 
-function render(){
+function render(){syncPline();
   if(role==='ex'){page='EX';formOpen=false;editing=null}
   renderDatalists();
   const m=$('#main');
@@ -1343,6 +1343,10 @@ document.addEventListener('change',e=>{
 const TYPES=['成品','半成品','包材','標籤','客製'];
 const LVL={1:'成品',2:'半成品',3:'包材',4:'標籤',9:'客製'};
 const PLINE={'00':'跨產品線共用','01':'清潔','02':'果乾/梅','03':'爆米花','04':'咖啡','05':'茶葉','06':'無咖啡因飲品','07':'米糧','08':'零嘴','09':'其他'};
+const PLINE_BASE={...PLINE};
+function syncPline(){Object.keys(PLINE).forEach(k=>{if(!(k in PLINE_BASE))delete PLINE[k]});Object.assign(PLINE,S.plines||{});
+  }
+const plEntries=()=>Object.entries(PLINE).sort((a,b)=>a[0].localeCompare(b[0]));
 const CODE_RE=/^[12349]\d{5}-\d{3}$/;
 let boxOpen={};try{boxOpen=JSON.parse(localStorage.getItem(KEY+'-boxOpen')||'{}')}catch(e){}
 document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.keep;if(!k)return;boxOpen[k]=e.target.open;
@@ -1371,7 +1375,8 @@ function rulesHTML(){return `<div class="tablebox"><table><tbody>
     <tr><td class="mono">3</td><td>包材</td><td style="white-space:normal">盒、袋、提繩、隔板等包裝</td></tr>
     <tr><td class="mono">4</td><td>標籤</td><td style="white-space:normal">貼紙、中文標、腰條、吊牌</td></tr>
     <tr><td class="mono">9</td><td>客製</td><td style="white-space:normal">依客戶需求訂做，例如客製化感謝卡</td></tr></tbody></table></div>
-  <div class="tablebox"><table><thead><tr><th>碼</th><th>產品線</th></tr></thead><tbody>${Object.entries(PLINE).map(([k,v])=>`<tr><td class="mono">${k}</td><td>${v}</td></tr>`).join('')}</tbody></table></div></div>
+  <div><div class="tablebox"><table><thead><tr><th>碼</th><th>產品線</th><th></th></tr></thead><tbody>${plEntries().map(([k,v])=>`<tr><td class="mono">${k}</td><td>${esc(v)}</td><td>${can('items')&&!(k in PLINE_BASE)&&!S.items.some(i=>CODE_RE.test(i.code)&&i.code.slice(1,3)===k)?`<button type="button" class="btn small danger pldel" data-k="${k}">刪除</button>`:''}</td></tr>`).join('')}</tbody></table></div>
+    ${can('items')?`<form id="plForm" class="row" style="margin-top:8px;align-items:end"><label class="f" style="width:90px">新產品線碼<input id="pl-k" inputmode="numeric" maxlength="2" placeholder="例如 10"></label><label class="f">名稱<input id="pl-v" placeholder="例如：禮盒組"></label><button type="submit" class="btn small">新增產品線</button><span class="err" id="pl-err"></span></form>`:''}</div></div>
   <div><p class="sub">系列號的特殊規則</p><ul class="hint" style="margin:4px 0;padding-left:20px;line-height:1.8">
     <li>一般品項：001 起依口味／品種編，例如果乾梅 02 的 009 是甘草橄欖。</li>
     <li>同產品線內共用的東西用 000，例如 307000-001 米磚真空袋（所有米磚共用）。</li>
@@ -1386,11 +1391,29 @@ function rulesHTML(){return `<div class="tablebox"><table><tbody>
 function seriesHTML(){const L=seriesList();
   return `<div class="row"><input class="rowfilter" data-target="#seBody" placeholder="搜尋系列或品名" style="max-width:260px"><span class="hint">共 ${L.length} 個系列，依現有品項自動整理</span></div>
   <div class="tablebox"><table><thead><tr><th>產品線</th><th>系列號</th><th>代表品項</th><th>已用到的層級</th><th class="n">品項數</th></tr></thead><tbody id="seBody">${L.map(g=>`<tr><td>${g.pl} ${esc(PLINE[g.pl]||'')}</td><td class="mono">${g.se}</td><td>${esc(g.rep)}</td><td>${g.types.join('、')}</td><td class="n">${g.items.length}</td></tr>`).join('')}</tbody></table></div>`}
+document.addEventListener('submit',e=>{if(e.target.id!=='plForm')return;e.preventDefault();if(!can('items'))return;
+  const k=$('#pl-k').value.trim(),v=$('#pl-v').value.trim();
+  if(!/^\d{2}$/.test(k)){$('#pl-err').textContent='產品線碼要是 2 位數字，例如 10';return}
+  if(!v){$('#pl-err').textContent='請填名稱';return}
+  if(k in PLINE_BASE){$('#pl-err').textContent='這個碼已經是內建的「'+PLINE_BASE[k]+'」';return}
+  S.plines={...(S.plines||{}),[k]:v};boxOpen.rule=true;boxOpen.add=true;save();render();toast('已新增產品線 '+k+' '+v)});
+document.addEventListener('click',e=>{const b=e.target.closest('.pldel');if(!b||!can('items'))return;const k=b.dataset.k;const n={...(S.plines||{})};delete n[k];S.plines=n;save();render()});
+// 表頭排序（品項清單、BOM）：點一下由小到大，再點一下反過來，第三下恢復
+const tSort={item:{k:'',d:1},bom:{k:'',d:1}};
+function sortBy(list,t,cols){const st=tSort[t],c=cols.find(x=>x[0]===st.k);
+  return list.slice().sort((a,b)=>{if(!!a.off!==!!b.off)return a.off?1:-1;if(!c)return 0;const x=c[2](a),y=c[2](b);
+    return (c[3]?(x??-Infinity)-(y??-Infinity):String(x??'').localeCompare(String(y??''),'zh-Hant-TW',{numeric:true}))*st.d})}
+function sortTh(t,cols){const st=tSort[t];return cols.map(c=>c[1]==null?'<th></th>':`<th class="tsort${c[3]?' n':''}" data-t="${t}" data-k="${c[0]}" style="cursor:pointer;user-select:none" title="點一下排序，再點一下反過來">${c[1]}${st.k===c[0]?(st.d>0?' ▲':' ▼'):''}</th>`).join('')}
+document.addEventListener('click',e=>{const th=e.target.closest('th.tsort');if(!th)return;const t=th.dataset.t,k=th.dataset.k,st=tSort[t];
+  tSort[t]=st.k===k?(st.d>0?{k,d:-1}:{k:'',d:1}):{k,d:1};
+  const qs=[...document.querySelectorAll('input.rowfilter')].map(x=>[x.id,x.value]);render();
+  qs.forEach(([id,v])=>{const x=id&&document.getElementById(id);if(x&&v){x.value=v;x.dispatchEvent(new Event('input',{bubbles:true}))}})});
 let editItem=null;
 function itemsHTML(){
   const ed=editItem&&S.items.find(i=>i.id===editItem),v=k=>ed&&ed[k]!=null?esc(String(ed[k])):'';
   const used=new Set(S.docs.flatMap(d=>d.lines.map(l=>l.item)));
-  const list=S.items.slice().sort((a,b)=>(a.off?1:0)-(b.off?1:0));const offN=list.filter(i=>i.off).length;
+  const ICOLS=[['code','料號',i=>i.code],['name','品名',i=>i.name],['type','類別',i=>TYPES.indexOf(i.type),1],['cat','產品類別',i=>i.cat||''],['unit','單位',i=>i.unit],['cost','進貨價',i=>i.cost,1],['price','出貨價',i=>i.price,1],['vendor','廠商',i=>i.vendor||''],['bom','BOM',i=>S.bom[i.id]?1:0,1],['safety','安全庫存',i=>+i.safety||0,1],['open','期初',i=>+i.open||0,1],['act',null]];
+  const list=sortBy(S.items,'item',ICOLS);const offN=list.filter(i=>i.off).length;
   const rows=list.map(i=>`<tr ${i.off?'style="opacity:.55"':''}><td class="mono">${esc(i.code)}</td><td>${esc(i.name)}${i.off?` <span class="pill mid" title="${esc(i.offReason||'')}">停用</span>`:''}</td><td>${i.type}</td><td>${esc(i.cat||'')}</td><td>${esc(i.unit)}</td><td class="n">${i.cost!=null?fmt(i.cost):''}</td><td class="n">${i.price!=null?fmt(i.price):''}</td><td>${esc(i.vendor||'')}</td><td>${S.bom[i.id]?`<button type="button" class="btn small obom" data-id="${i.id}">BOM（${S.bom[i.id].length}）</button>`:(can('bom')&&!i.off&&(i.type==='成品'||i.type==='客製')?`<button type="button" class="btn small obom" data-id="${i.id}">＋ 設定</button>`:'')}</td>
     <td class="n"><input class="ied" data-id="${i.id}" data-f="safety" id="is-${i.id}" type="number" min="0" step="any" value="${i.safety}" style="width:90px" ${can('items')?'':'disabled'}></td>
     <td class="n"><input class="ied" data-id="${i.id}" data-f="open" id="io-${i.id}" type="number" min="0" step="any" value="${i.open}" style="width:90px" ${can('items')?'':'disabled'}></td>
@@ -1399,7 +1422,7 @@ function itemsHTML(){
   const addBody=`<form id="itemForm" style="display:flex;flex-direction:column;gap:12px">
     <div class="grid-f" style="align-items:end">
       <label class="f">層級${sel('n-lv',Object.entries(LVL).map(([k,v])=>`<option value="${k}">${k} ${v}</option>`).join(''))}</label>
-      <label class="f">產品線${sel('n-pl',Object.entries(PLINE).map(([k,v])=>`<option value="${k}">${k} ${v}</option>`).join(''))}</label>
+      <label class="f">產品線${sel('n-pl',plEntries().map(([k,v])=>`<option value="${k}">${k} ${v}</option>`).join(''))}</label>
       <label class="f">系列號<input id="n-se" list="n-ses" inputmode="numeric" maxlength="3" placeholder="空白＝開新系列"><datalist id="n-ses"></datalist></label>
       <div><button type="button" class="btn small" id="n-gen">帶出下一個料號</button></div>
     </div>
@@ -1434,7 +1457,7 @@ function itemsHTML(){
   ${can('items')?boxHTML('add',ed?'修改品項：'+esc(ed.code+' '+ed.name):'新增品項',addBody,'id="addBox"'):''}
   ${can('data')?boxHTML('xlup','從 Excel 更新品項與盤點',xlupBody()):''}
   ${can('data')?boxHTML('recode','套用品項重新編碼檔',recBody):''}
-  <section class="panel"><div class="tablebox"><div class="row"><input id="iq" class="rowfilter" data-target="#itemBody" placeholder="搜尋料號、品名或廠商" style="max-width:260px"><span class="hint">共 ${S.items.length-offN} 個品項${offN?`，另有 ${offN} 個停用`:''}</span><button type="button" class="btn small" id="itemXlsx">匯出 Excel</button></div><table><thead><tr><th>料號</th><th>品名</th><th>類別</th><th>產品類別</th><th>單位</th><th class="n">進貨價</th><th class="n">出貨價</th><th>廠商</th><th>BOM</th><th class="n">安全庫存</th><th class="n">期初</th><th></th></tr></thead><tbody id="itemBody">${rows}</tbody></table></div><p class="hint">安全庫存和期初可以直接改，改完自動存檔。進貨價、出貨價會在採購單、銷貨單自動帶入。</p></section>`;
+  <section class="panel"><div class="tablebox"><div class="row"><input id="iq" class="rowfilter" data-target="#itemBody" placeholder="搜尋料號、品名或廠商" style="max-width:260px"><span class="hint">共 ${S.items.length-offN} 個品項${offN?`，另有 ${offN} 個停用`:''}</span><button type="button" class="btn small" id="itemXlsx">匯出 Excel</button></div><table><thead><tr>${sortTh('item',ICOLS)}</tr></thead><tbody id="itemBody">${rows}</tbody></table></div><p class="hint">點欄位名稱可以排序。安全庫存和期初可以直接改，改完自動存檔。進貨價、出貨價會在採購單、銷貨單自動帶入。</p></section>`;
 }
 // 匯出品項清單與 BOM 成 Excel（SheetJS 用到時才載入）
 function loadXLSX(){return window.XLSX?Promise.resolve(window.XLSX):new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';sc.onload=()=>ok(window.XLSX);sc.onerror=no;document.head.appendChild(sc)})}
@@ -1789,11 +1812,12 @@ document.addEventListener('submit',e=>{
 /* ---------- BOM 設定 ---------- */
 function bomRow(sel,qty){return `<div class="line noprice"><label class="f">半成品／包材${picker('bi','',sel)}</label><label class="f">每個成品用量<input class="bq" type="number" min="0" step="any" value="${qty??''}"></label><button type="button" class="btn small brm" aria-label="移除這一列">✕</button></div>`}
 function bomPageHTML(){
-  const list=S.items.filter(i=>!i.off&&(i.type==='成品'||i.type==='客製')||S.bom[i.id]);const has=list.filter(i=>S.bom[i.id]).length;
+  const BCOLS=[['code','料號',i=>i.code],['name','品名',i=>i.name],['bom','BOM 內容（依材料數）',i=>(S.bom[i.id]||[]).length,1],['act',null]];
+  const list=sortBy(S.items.filter(i=>!i.off&&(i.type==='成品'||i.type==='客製')||S.bom[i.id]),'bom',BCOLS);const has=list.filter(i=>S.bom[i.id]).length;
   return `<div><h2>BOM 設定</h2><p class="lead">每個成品是用哪些半成品和包材做的。生產單按「依 BOM 自動帶入領料」就會照這裡算。${can('bom')?'':'目前是一般人員，只能查看；要修改請切換成管理者。'}</p></div>
   <section class="panel">
     <div class="row between"><b>${list.length} 個成品，${has} 個已設定 BOM</b><input id="bq" class="rowfilter" data-target="#bomBody" placeholder="搜尋料號或品名" style="max-width:260px"></div>
-    <div class="tablebox"><table><thead><tr><th>料號</th><th>品名</th><th>BOM 內容</th><th></th></tr></thead><tbody id="bomBody">${list.map(i=>{const b=S.bom[i.id]||[];
+    <div class="tablebox"><table><thead><tr>${sortTh('bom',BCOLS)}</tr></thead><tbody id="bomBody">${list.map(i=>{const b=S.bom[i.id]||[];
       return `<tr><td class="mono">${esc(i.code)}</td><td>${esc(i.name)}</td><td style="white-space:normal">${b.length?esc(b.map(c=>item(c.item).name+' ×'+c.qty).join('、')):'<span class="pill warn">未設定</span>'}</td><td><button type="button" class="btn small obom" data-id="${i.id}">${can('bom')?(b.length?'修改':'＋ 設定'):'查看'}</button></td></tr>`}).join('')}</tbody></table></div>
   </section>`;
 }
