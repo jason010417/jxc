@@ -644,7 +644,7 @@ document.addEventListener('change',e=>{if(!e.target.classList.contains('pick'))r
   if(it&&![...sel.options].some(o=>o.value===it.id)){e.target.setCustomValidity('這個品項不適用這裡');e.target.reportValidity();return}
   e.target.setCustomValidity('');sel.value=it?it.id:'';if(it)e.target.value=ilabel(it);else if(v)toast('找不到「'+v+'」，請從清單選');
   sel.dispatchEvent(new Event('change',{bubbles:true}))});
-function typeOk(i,t){return !t||t==='all'||(t==='buy'?i.type!=='成品':t==='make'?['成品','半成品','客製'].includes(i.type):t==='sell'?['成品','包材','客製'].includes(i.type):i.type===t)}
+function typeOk(i,t){return !t||t==='all'||(t==='buy'?(i.type!=='成品'||!(S.bom&&(S.bom[i.id]||[]).length)):t==='make'?['成品','半成品','客製'].includes(i.type):t==='sell'?['成品','包材','客製'].includes(i.type):i.type===t)}
 function itemOptions(type,sel){
   return '<option value="">選擇品項</option>'+S.items.filter(i=>i.id===sel||!i.off&&typeOk(i,type)).map(i=>`<option value="${i.id}" ${i.id===sel?'selected':''}>${esc(i.code)} ${esc(i.name)}（${esc(i.unit)}）</option>`).join('');
 }
