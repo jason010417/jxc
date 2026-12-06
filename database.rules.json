@@ -5,15 +5,15 @@
       ".write": "auth != null && auth.token.email_verified == true && (auth.token.email.toLowerCase() == 'jason010417@gmail.com' || root.child('jxcMembers').child(auth.token.email.toLowerCase().replace('.', ',')).val() == true)",
       "pos": {
         "catalog": {
-          ".read": "auth != null && auth.token.email_verified == true && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
+          ".read": "(auth != null && auth.token.email_verified == true && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).exists()) || (auth != null && root.child('jxcPosStaff').child(auth.uid).child('active').val() == true)"
         },
         "picks": {
-          ".read": "auth != null && auth.token.email_verified == true && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
+          ".read": "(auth != null && auth.token.email_verified == true && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).exists()) || (auth != null && root.child('jxcPosStaff').child(auth.uid).child('active').val() == true)"
         },
         "stores": {
           "$s": {
-            ".read": "auth != null && auth.token.email_verified == true && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).child('store').val() == $s",
-            ".write": "auth != null && auth.token.email_verified == true && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).child('store').val() == $s && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).child('role').val() == 'store'"
+            ".read": "(auth != null && auth.token.email_verified == true && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).child('store').val() == $s) || (auth != null && root.child('jxcPosStaff').child(auth.uid).child('active').val() == true)",
+            ".write": "(auth != null && auth.token.email_verified == true && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).child('store').val() == $s && root.child('jxcPosUsers').child(auth.token.email.toLowerCase().replace('.', ',')).child('role').val() == 'store') || (auth != null && root.child('jxcPosStaff').child(auth.uid).child('active').val() == true)"
           }
         }
       }
@@ -30,6 +30,19 @@
       ".write": "auth != null && auth.token.email_verified == true && auth.token.email.toLowerCase() == 'jason010417@gmail.com'",
       "$key": {
         ".read": "auth != null && auth.token.email_verified == true && auth.token.email.toLowerCase().replace('.', ',') == $key"
+      }
+    },
+    "jxcPosStaff": {
+      ".read": "auth != null && auth.token.email_verified == true && auth.token.email.toLowerCase() == 'jason010417@gmail.com'",
+      ".write": "auth != null && auth.token.email_verified == true && auth.token.email.toLowerCase() == 'jason010417@gmail.com'",
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid"
+      }
+    },
+    "jxcPosLogin": {
+      ".write": "auth != null && auth.token.email_verified == true && auth.token.email.toLowerCase() == 'jason010417@gmail.com'",
+      "$id": {
+        ".read": true
       }
     }
   }
