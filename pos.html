@@ -641,7 +641,8 @@ function moves(s,id,from,to){
   return {inn,sold,amt,adj};
 }
 const stockOf=(s,id,to="9999-12-31")=>{const m=moves(s,id,"0000",to);return m.inn-m.sold+m.adj};
-const storeItems=s=>[...new Set([...(PICKS[s]||[]),...arr(s,"sales").flatMap(x=>x.lines.flatMap(l=>l.parts?l.parts.map(p=>p.id):[l.id])),...arr(s,"receipts").flatMap(r=>r.lines.map(l=>l.id)),...arr(s,"adj").map(a=>a.id)])].filter(id=>CATM[id]||stockOf(s,id)!==0);
+const storeItems=s=>[...new Set([...(PICKS[s]||[]),...arr(s,"sales").flatMap(x=>x.lines.flatMap(l=>l.parts?l.parts.map(p=>p.id):[l.id])),...arr(s,"receipts").flatMap(r=>r.lines.map(l=>l.id)),...arr(s,"adj").map(a=>a.id)])].filter(id=>CATM[id]||stockOf(s,id)!==0)
+  .sort((a,b)=>{const ca=CATM[a]?CATM[a].code||"":"\uffff",cb=CATM[b]?CATM[b].code||"":"\uffff";return ca.localeCompare(cb)||iname(a).localeCompare(iname(b))});   // 依料號排列
 
 /* ---------- 分頁 ---------- */
 const VIEWS=[["pos","收銀"],["in","進貨"],["stock","庫存盤點"],["day","今日交易"],["close","日結關帳"],["month","月報表"],["set","設定"]];
