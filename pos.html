@@ -163,6 +163,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 .neg{color:var(--bad)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 #printArea{display:none}
+.upbtn{margin-left:8px;background:#ffb4a8;color:#5a1d12;border:0;border-radius:6px;padding:3px 10px;font-weight:700}
 .login{max-width:340px;display:flex;flex-direction:column;gap:10px;margin:8px 0 16px}.login input{font-size:1.15rem;padding:10px}.login h3{margin:0}
 .pickstores{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:12px 0}.pickstores .btn{padding:22px 10px;font-size:1.2rem}
 .closed-badge{display:inline-block;background:var(--good-soft);color:var(--good);border-radius:6px;padding:4px 10px;font-weight:700}
@@ -198,7 +199,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 <body>
 <header class="bar">
   <div class="in pad">
-    <h1>門市 POS</h1><span class="sync" id="sync">連線中…</span>
+    <h1>門市 POS</h1><span class="sync" id="sync">連線中…</span><button class="upbtn" id="upBtn" hidden>上傳</button>
     <div class="who" id="who"></div>
   </div>
   <nav class="tabs pad" id="tabs" role="tablist"></nav>
@@ -403,6 +404,8 @@ const dec=v=>{try{return v&&typeof v.j==="string"?JSON.parse(v.j):null}catch(e){
 const canon=v=>JSON.stringify(v);
 
 firebase.initializeApp(FIREBASE_CONFIG);
+// 把網頁和程式存在這台電腦，沒網路也打得開（只在 https 網址有效）
+if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("pos-sw.js").catch(e=>console.warn("離線快取失敗",e));
 const fdb=firebase.database(),auth=firebase.auth();
 
 let ME=null;            // {email,name,role,store}
@@ -423,9 +426,38 @@ const iname=id=>CATM[id]?CATM[id].name:"(已刪除品項)";
 
 function toast(t){const e=$("#toast");e.textContent=t;e.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>e.hidden=true,2600)}
 function gate(html){$("#gate").innerHTML=html;$("#gate").hidden=false;$("#views").hidden=true;$("#tabs").innerHTML=""}
+/* ---------- 離線：本機資料庫（IndexedDB）＋待上傳佇列 ----------
+   門市的交易、收貨、盤點、上下班、日結（stores/...）先存在這台電腦，有網路時依序上傳；
+   商品、按鈕、門市資料每次讀到就存一份在本機，沒網路時用本機那份。 */
+const KV={p:null,open(){return this.p||(this.p=new Promise((ok,no)=>{try{const r=indexedDB.open("jxcpos",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}}))},
+  async get(k){try{const db=await this.open();return await new Promise(ok=>{const q=db.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(undefined)})}catch(e){return undefined}},
+  async set(k,v){try{const db=await this.open();await new Promise(ok=>{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=ok;t.onerror=ok;t.onabort=ok})}catch(e){}}};
+let OUT=[],flushing=false,PW=null;   // PW：離線登入的員工，網路恢復時在背景登入 Firebase 用（只在記憶體）
+const online=()=>navigator.onLine!==false;
+// 讀資料庫，最多等 ms 毫秒；沒網路時回傳 undefined
+const getT=(path,ms=4000)=>Promise.race([fdb.ref(path).get().then(s=>s.val(),()=>undefined),new Promise(r=>setTimeout(()=>r(undefined),online()?ms:300))]);
 let pendingW=0;
-function syncTag(err){$("#sync").textContent=err||(pendingW?"儲存中…":"已同步");$("#sync").style.color=err?"#ffb4a8":""}
+function syncTag(err){const n=OUT.length,off=!online(),el=$("#sync");
+  el.textContent=err||(flushing?"上傳中…":n?(off?"離線・":"")+n+" 筆待上傳":pendingW?"儲存中…":off?"離線（資料存在這台電腦）":"已同步");
+  el.style.color=err||n||off?"#ffb4a8":"";$("#upBtn").hidden=!n||flushing||!ME}
+function applyLocal(path,val){const [,st,t,k]=path.split("/");if(!D[st]||!D[st][t])return;if(val===null)delete D[st][t][k];else D[st][t][k]=val}
+async function flush(){
+  if(flushing||!OUT.length||!online()){syncTag();return}
+  if(!auth.currentUser){await bgSignIn();if(!auth.currentUser){syncTag();return}}
+  flushing=true;syncTag();
+  try{for(const o of [...OUT]){
+      const r=o.val===null?fdb.ref("jxc/pos/"+o.path).remove():fdb.ref("jxc/pos/"+o.path).set(enc(o.val));
+      const ok=await Promise.race([r.then(()=>true,e=>{if(/permission/i.test(e&&e.message))toast("沒有權限上傳，請聯絡管理者");return false}),new Promise(z=>setTimeout(()=>z(false),10000))]);
+      if(!ok)break;
+      OUT=OUT.filter(x=>x!==o);await KV.set("outbox",OUT)}}
+  finally{flushing=false;syncTag();if(view==="close"&&started)renderClose()}}
+async function bgSignIn(){if(!PW||auth.currentUser||!online())return;try{await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);await auth.signInWithEmailAndPassword(PW.email,PW.pw)}catch(e){}}
+window.addEventListener("online",()=>{syncTag();flush()});window.addEventListener("offline",()=>syncTag());
+setInterval(()=>{if(OUT.length)flush()},30000);
 async function put(path,val){
+  if(path.startsWith("stores/")){
+    OUT=OUT.filter(o=>o.path!==path);OUT.push({path,val});await KV.set("outbox",OUT);
+    applyLocal(path,val);refresh();syncTag();flush();return true}
   pendingW++;syncTag();
   try{if(val===null)await fdb.ref("jxc/pos/"+path).remove();else await fdb.ref("jxc/pos/"+path).set(enc(val));pendingW--;syncTag();return true}
   catch(e){pendingW--;syncTag("存檔失敗，請檢查網路或權限");toast(/permission/i.test(e&&e.message)?"沒有權限存檔，請聯絡管理者":"存檔失敗，請檢查網路後再試");return false}
@@ -442,10 +474,15 @@ document.addEventListener("click",e=>{
   if(e.target.dataset&&e.target.dataset.pick)pickStore(e.target.dataset.pick);
   if(e.target.id==="chPw")changePw();
 });
+$("#upBtn").onclick=async()=>{
+  if(!online()){toast("現在沒有網路，連上網路後再按「上傳」");return}
+  if(!auth.currentUser&&ME&&ME.role==="shift"&&!PW){const pw=prompt(`請輸入 ${ME.login} 的密碼來上傳資料`);if(!pw)return;PW={id:ME.login,email:ME.email,pw}}
+  await flush();toast(OUT.length?`還有 ${OUT.length} 筆沒上傳成功，請確認網路後再試`:"資料都上傳好了")};
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.target.id==="lgId"||e.target.id==="lgPw"))pwLogin()});
 const loginId=v=>String(v||"").trim().toLowerCase();
 async function signOutNow(){
-  try{if(ME&&ME.role==="shift"&&ME.shift)await fdb.ref(`jxc/pos/stores/${ME.store}/shifts/${ME.shift.id}`).set(enc({...ME.shift,out:hm()}))}catch(e){}
+  if(ME&&ME.role==="shift"&&ME.shift)await put(`stores/${ME.store}/shifts/${ME.shift.id}`,{...ME.shift,out:hm()});
+  if(OUT.length&&online())await flush();
   try{sessionStorage.removeItem("jxcpos-shift")}catch(e){}
   auth.signOut().then(()=>location.reload())}
 const hm=()=>{const n=new Date();return pad(n.getHours())+":"+pad(n.getMinutes())};
@@ -455,16 +492,31 @@ async function pwLogin(){
   if(!id||!pw){msg.textContent="請輸入帳號和密碼";return}
   msg.textContent="登入中…";
   let email=id+LOGIN_DOMAIN;
-  try{const v=(await fdb.ref("jxcPosLogin/"+id).get()).val();if(typeof v==="string"&&v)email=v}catch(e){}
+  const cred=await KV.get("cred:"+id);
+  if(!online())return offlineLogin(id,pw,cred,msg);
+  {const v=await getT("jxcPosLogin/"+id);if(typeof v==="string"&&v)email=v;else if(cred&&cred.email)email=cred.email}
+  PW={id,email,pw};
   try{await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);await auth.signInWithEmailAndPassword(email,pw)}
-  catch(err){const c=err&&err.code||"";msg.textContent=/wrong-password|user-not-found|invalid-credential|invalid-login|invalid-email/.test(c)?"帳號或密碼不對":/too-many/.test(c)?"錯太多次，請稍等幾分鐘再試":/operation-not-allowed/.test(c)?"帳號密碼登入還沒開啟，請聯絡管理者":"登入失敗："+(err&&err.message||err)}
+  catch(err){const c=err&&err.code||"";PW=null;if(/network/.test(c))return offlineLogin(id,pw,cred,msg);msg.textContent=/wrong-password|user-not-found|invalid-credential|invalid-login|invalid-email/.test(c)?"帳號或密碼不對":/too-many/.test(c)?"錯太多次，請稍等幾分鐘再試":/operation-not-allowed/.test(c)?"帳號密碼登入還沒開啟，請聯絡管理者":"登入失敗："+(err&&err.message||err)}
 }
+// 密碼只存雜湊（PBKDF2），讓員工在這台電腦登入過一次後，沒網路也能登入
+async function pwHash(pw,salt){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]);
+  const b=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:100000,hash:"SHA-256"},k,256);return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+async function saveCred(id,pw,prof){try{const salt=newId()+newId();await KV.set("cred:"+id,{salt,hash:await pwHash(pw,salt),...prof})}catch(e){}}
+async function offlineLogin(id,pw,cred,msg){
+  if(!cred){msg.textContent="沒有網路。這個帳號還沒在這台電腦登入過，第一次要有網路才能登入。";return}
+  let ok=false;try{ok=(await pwHash(pw,cred.salt))===cred.hash}catch(e){}
+  if(!ok){msg.textContent="帳號或密碼不對";return}
+  PW={id,email:cred.email,pw};
+  ME={email:cred.email,uid:cred.uid,name:cred.name,login:cred.login,role:"shift",store:"",offline:true};started=true;showWho();askStore()}
+function askStore(){let last="";try{last=localStorage.getItem("jxcpos-store")||""}catch(e){}
+  gate(`<h2>${esc(ME.name)}，你今天在哪間門市？</h2><div class="pickstores">${STORES.map(([k,n])=>`<button class="btn${k===last?" primary":""}" data-pick="${k}">${n}</button>`).join("")}</div><button class="btn" id="signOut">不是我，登出</button>`)}
 async function pickStore(s){
   if(!SNAME[s]||!ME||ME.role!=="shift")return;
   try{localStorage.setItem("jxcpos-store",s)}catch(e){}
   ME.store=s;const id=newId();ME.shift={id,name:ME.name,login:ME.login,date:today(),at:hm(),out:""};
-  try{await fdb.ref(`jxc/pos/stores/${s}/shifts/${id}`).set(enc(ME.shift))}catch(e){gate(`<h2>讀不到資料</h2><p>可能是資料庫規則還沒更新，請聯絡管理者。</p><button class="btn" id="signOut">登出</button>`);return}
-  try{sessionStorage.setItem("jxcpos-shift",JSON.stringify({uid:ME.uid,store:s,shift:ME.shift}))}catch(e){}
+  await put(`stores/${s}/shifts/${id}`,ME.shift);
+  try{sessionStorage.setItem("jxcpos-shift",JSON.stringify({uid:ME.uid,email:ME.email,name:ME.name,login:ME.login,store:s,shift:ME.shift}))}catch(e){}
   showWho();start()}
 async function changePw(){
   const a=prompt("新密碼（至少 6 個字）");if(a==null)return;if(a.length<6){toast("密碼至少 6 個字");return}
@@ -472,6 +524,9 @@ async function changePw(){
 function showWho(){
   $("#who").innerHTML=`<b>${esc(ME.name)}</b>・${ROLE[ME.role]}${ME.store?"・"+SNAME[ME.store]:""}${ME.role==="shift"?' <button class="link" id="chPw">改密碼</button>':""} <button class="link" id="signOut">${ME.role==="shift"?"下班／換人登出":"登出"}</button>${isStaff()?' <a class="link" href="./" style="color:#c9d6e6">進銷存</a>':""}`}
 auth.onAuthStateChanged(async u=>{
+  if(!u&&started)return;
+  if(!u){try{const o=JSON.parse(sessionStorage.getItem("jxcpos-shift")||"null");if(o&&o.shift&&o.shift.date===today()&&SNAME[o.store]&&o.login){
+      ME={email:o.email,uid:o.uid,name:o.name,login:o.login,role:"shift",store:o.store,shift:o.shift,offline:true};started=true;showWho();start();return}}catch(e){}}
   if(!u){$("#who").innerHTML="";syncTag("未登入");gate(`<h2>門市 POS</h2>
     <div class="card login"><h3>員工登入</h3>
       <input type="text" id="lgId" placeholder="帳號" autocomplete="username" autocapitalize="off" spellcheck="false">
@@ -481,18 +536,20 @@ auth.onAuthStateChanged(async u=>{
   if(started)return;
   const email=(u.email||"").toLowerCase();let me=null;
   if(email.endsWith(LOGIN_DOMAIN)||u.providerData&&u.providerData.some(p=>p.providerId==="password")){
-    let v=null;try{v=(await fdb.ref("jxcPosStaff/"+u.uid).get()).val()}catch(e){}
+    let v=await getT("jxcPosStaff/"+u.uid);
+    if(v===undefined){const c=PW&&await KV.get("cred:"+PW.id);v=c?{name:c.name,login:c.login,active:true}:null}   // 沒網路：用本機紀錄
+    else if(v&&v.active&&PW)saveCred(PW.id,PW.pw,{email,uid:u.uid,name:v.name||v.login,login:v.login});
+    if(v===null&&PW)KV.set("cred:"+PW.id,null);
     if(!v||!v.active){syncTag("");gate(`<h2>帳號不能使用</h2><p>這個帳號已停用或還沒開通，請聯絡管理者。</p><button class="btn" id="signOut">換一個帳號</button>`);return}
     ME={email,uid:u.uid,name:v.name||v.login,login:v.login,role:"shift",store:""};started=true;showWho();
     // 同一個分頁重新整理：沿用剛剛選的門市，不重複記上班
     try{const o=JSON.parse(sessionStorage.getItem("jxcpos-shift")||"null");if(o&&o.uid===u.uid&&o.shift&&o.shift.date===today()&&SNAME[o.store]){ME.store=o.store;ME.shift=o.shift;showWho();start();return}}catch(e){}
-    let last="";try{last=localStorage.getItem("jxcpos-store")||""}catch(e){}
-    gate(`<h2>${esc(ME.name)}，你今天在哪間門市？</h2><div class="pickstores">${STORES.map(([k,n])=>`<button class="btn${k===last?" primary":""}" data-pick="${k}">${n}</button>`).join("")}</div><button class="btn" id="signOut">不是我，登出</button>`);
-    return}
+    askStore();return}
   if(email===OWNER)me={role:"owner"};
   else{
-    try{if((await fdb.ref("jxcMembers/"+mkey(email)).get()).val()===true)me={role:"staff"}}catch(e){}
-    if(!me){try{const v=(await fdb.ref("jxcPosUsers/"+mkey(email)).get()).val();if(v&&(v.role==="store"||v.role==="venue")&&SNAME[v.store])me=v}catch(e){}}
+    const m=await getT("jxcMembers/"+mkey(email));if(m===true)me={role:"staff"};
+    if(!me){const v=await getT("jxcPosUsers/"+mkey(email));if(v&&(v.role==="store"||v.role==="venue")&&SNAME[v.store])me=v}
+    if(me)KV.set("me:"+email,me);else if(m===undefined)me=await KV.get("me:"+email)||null;   // 沒網路：用上次的身分
   }
   if(!me){syncTag("");gate(`<h2>還不能使用</h2><p>${esc(email)} 還沒有開通。請管理者在 POS 的「設定 → 門市帳號」加入這個 Gmail，再重新整理。</p><button class="btn" id="signOut">換一個帳號</button>`);return}
   ME={email,name:me.name||u.displayName||email,role:me.role,store:me.store||""};started=true;
@@ -502,16 +559,21 @@ auth.onAuthStateChanged(async u=>{
 async function start(){
   gate("<h2>門市 POS</h2><p>讀取資料中…</p>");
   try{
-    if(isStaff()){await syncCatalog();syncXfer().catch(e=>console.warn("調撥同步失敗",e))}
-    fdb.ref("jxc/pos/catalog").on("value",s=>{CAT=dec(s.val())||[];CATM=Object.fromEntries(CAT.map(x=>[x.id,x]));refresh()});
-    fdb.ref("jxc/pos/picks").on("value",s=>{const v=s.val()||{};PICKS={};STORES.forEach(([k])=>{PICKS[k]=dec(v[k])||[];FAV[k]=dec(v["fav_"+k])||[]});FREE=dec(v._tax)||{};COMBO=dec(v._combo)||[];refresh()});
-    for(const s of myStores())fdb.ref("jxc/pos/stores/"+s).on("value",snap=>{const v=snap.val()||{};
-      for(const t of ["sales","receipts","adj","closes","shifts"]){const o={};Object.entries(v[t]||{}).forEach(([k,x])=>{const d=dec(x);if(d)o[k]=d});D[s][t]=o}refresh()},
+    OUT=(await KV.get("outbox"))||[];
+    const setCat=raw=>{CAT=dec(raw)||[];CATM=Object.fromEntries(CAT.map(x=>[x.id,x]))};
+    const setPicks=v=>{v=v||{};PICKS={};STORES.forEach(([k])=>{PICKS[k]=dec(v[k])||[];FAV[k]=dec(v["fav_"+k])||[]});FREE=dec(v._tax)||{};COMBO=dec(v._combo)||[]};
+    const setStore=(s,v)=>{v=v||{};for(const t of ["sales","receipts","adj","closes","shifts"]){const o={};Object.entries(v[t]||{}).forEach(([k,x])=>{const d=dec(x);if(d)o[k]=d});D[s][t]=o}
+      OUT.filter(o=>o.path.startsWith("stores/"+s+"/")).forEach(o=>applyLocal(o.path,o.val))};   // 還沒上傳的蓋在上面
+    setCat(await KV.get("catalog"));setPicks(await KV.get("picks"));for(const s of myStores())setStore(s,await KV.get("store:"+s));
+    if(isStaff()&&online()){await Promise.race([syncCatalog().catch(()=>{}),new Promise(r=>setTimeout(r,6000))]);syncXfer().catch(e=>console.warn("調撥同步失敗",e))}
+    fdb.ref("jxc/pos/catalog").on("value",s=>{KV.set("catalog",s.val());setCat(s.val());refresh()});
+    fdb.ref("jxc/pos/picks").on("value",s=>{KV.set("picks",s.val());setPicks(s.val());refresh()});
+    for(const s of myStores())fdb.ref("jxc/pos/stores/"+s).on("value",snap=>{const v=snap.val()||{};KV.set("store:"+s,v);setStore(s,v);refresh()},
       e=>{syncTag("讀取失敗");gate(`<h2>讀不到資料</h2><p>可能是資料庫規則還沒更新，請聯絡管理者。</p><button class="btn" id="signOut">登出</button>`)});
     if(ME.role==="owner"){fdb.ref("jxcPosUsers").on("value",s=>{USERS=s.val()||{};if(view==="set")renderSet()});
       fdb.ref("jxcPosStaff").on("value",s=>{STAFF=s.val()||{};if(view==="set")renderSet()})}
   }catch(e){gate(`<h2>讀不到資料</h2><p>${esc(e.message||e)}</p>`);return}
-  $("#gate").hidden=true;$("#views").hidden=false;syncTag();
+  $("#gate").hidden=true;$("#views").hidden=false;syncTag();flush();
   view=isVenue()?"day":"pos";
   try{const v=localStorage.getItem("jxcpos-view");if(v)view=v}catch(e){}
   boot();
@@ -712,7 +774,7 @@ function findInv(v,exceptId,exceptKey){for(const s of myStores())for(const x of 
 /* ---------- 進貨 ---------- */
 function renderIn(){
   const ss=myStores();
-  $("#info").innerHTML=`<span>登入 <b>${esc(ME.name)}</b></span><span>${isStaff()?"可管理 <b>全部門市</b>":"門市 <b>"+SNAME[ME.store]+"</b>"}</span>`;
+  $("#info").innerHTML=`<span>登入 <b>${esc(ME.name)}</b></span><span>${isStaff()?"可管理 <b>全部門市</b>":"門市 <b>"+SNAME[ME.store]+"</b>"}</span>${online()?"":'<span class="pill bad">沒有網路：工廠新的調撥單要連上網路才會出現</span>'}`;
   const pf=($("#pendFind").value||"").trim().toUpperCase();
   const pend=ss.flatMap(s=>arr(s,"receipts").filter(r=>r.status==="待收"&&(!pf||String(r.doc||"").toUpperCase().includes(pf)))).sort((a,b)=>a.date.localeCompare(b.date));
   $("#pendList").innerHTML=pend.map(r=>`<div class="card" data-s="${r.store}" data-id="${esc(r.id)}">
@@ -794,9 +856,10 @@ function shiftsOf(s,d){
   const m={};Object.values(D[s].shifts||{}).filter(x=>x.date===d).sort((a,b)=>a.at<b.at?-1:1).forEach(x=>{const r=m[x.name]=m[x.name]||{name:x.name,t:[]};r.t.push(x.at+"–"+(x.out||""))});
   arr(s,"sales").filter(x=>x.date===d&&x.by&&!m[x.by]).forEach(x=>m[x.by]={name:x.by,t:[]});
   return Object.values(m).map(r=>r.name+(r.t.length?"（"+r.t.join("、")+"）":""))}
+const pendOf=s=>OUT.filter(o=>o.path.startsWith("stores/"+s+"/")).length;
 function renderClose(){
   $("#info").innerHTML="";if(posStore&&!$("#clStore").options.length)$("#clStore").innerHTML=`<option value="${posStore}"></option>`;else if(posStore)$("#clStore").value=posStore;storeSel($("#clStore"));const s=$("#clStore").value,d=$("#clDate").value||today(),D0=dayData(s,d),rec=D[s].closes[d],closed=isClosed(s,d),rw=!isVenue();
-  $("#clState").innerHTML=closed?`<span class="closed-badge">已關帳・${esc(rec.by)} ${esc(rec.at)}</span>`:rec&&rec.reopened?`<span class="pill no">已重新開帳（${esc(rec.reopenBy||"")}）</span>`:'<span class="pill no">還沒關帳</span>';
+  $("#clState").innerHTML=closed?`<span class="closed-badge">已關帳・${esc(rec.by)} ${esc(rec.at)}</span>${pendOf(s)?` <span class="pill bad">還有 ${pendOf(s)} 筆沒上傳，上傳成功才算關帳完成</span>`:""}`:rec&&rec.reopened?`<span class="pill no">已重新開帳（${esc(rec.reopenBy||"")}）</span>`:'<span class="pill no">還沒關帳</span>';
   {const sh=shiftsOf(s,d);$("#clShift").innerHTML="當班人員："+(sh.length?sh.map(esc).join("、"):'<span class="hint">這天還沒有人登入</span>')}
   $("#clSum").innerHTML=[["營業額（含稅）",money(D0.sum.total)],["未稅銷售額",money(D0.sum.net)],["營業稅",money(D0.sum.tax)],["交易筆數",D0.sum.n],["賣出件數",D0.sum.qty],["作廢",D0.sum.voids],["未填發票",D0.sum.noinv]].map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join("");
   const cash=$("#clCash");if(document.activeElement!==cash)cash.value=closed?rec.cash:(rec&&rec.cash!=null?rec.cash:D0.sum.total);
@@ -810,7 +873,8 @@ function renderClose(){
   const b=$("#clDo");if(b){let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次確認關帳";return}b.disabled=true;
     const c=parseInt(cash.value),n=new Date();
     const r={date:d,store:s,by:ME.name,at:pad(n.getHours())+":"+pad(n.getMinutes()),cash:isNaN(c)?null:c,diff:isNaN(c)?null:c-D0.sum.total,note:$("#clNote").value.trim(),sum:D0.sum,invFrom:D0.invs[0]||"",invTo:D0.invs[D0.invs.length-1]||""};
-    if(await put(`stores/${s}/closes/${d}`,r)){toast("已關帳");D[s].closes[d]=r;printClose(s,d)}else b.disabled=false}}
+    if(await put(`stores/${s}/closes/${d}`,r)){await flush();
+      if(pendOf(s))toast("關帳資料還沒上傳。請連上網路按上方「上傳」，上傳成功才算關帳完成");else toast("已關帳，資料已上傳");printClose(s,d)}else b.disabled=false}}
   $("#clPdf").onclick=()=>printClose(s,d);
   const ro=$("#clReopen");if(ro){let armed=false;ro.onclick=async()=>{if(!armed){armed=true;ro.textContent="再按一次確認重新開帳";return}
     if(await put(`stores/${s}/closes/${d}`,{...rec,reopened:true,reopenBy:ME.name,reopenAt:new Date().toISOString()}))toast("已重新開帳，可以繼續結帳或更正")}}
@@ -820,7 +884,7 @@ function printClose(s,d){
   const X=dayData(s,d),rec=D[s].closes[d],closed=isClosed(s,d),S0=X.sum;
   const row=(cells)=>`<tr>${cells.map(([v,l])=>`<td class="${l?"l":""}">${v}</td>`).join("")}</tr>`;
   $("#printArea").innerHTML=`<h1>${esc(SNAME[s])}　日結報表</h1>
-  <div class="meta"><span>營業日：${d.replace(/-/g,"/")}</span><span>狀態：${closed?"已關帳（"+esc(rec.by)+" "+esc(rec.at)+"）":"未關帳（預覽）"}</span><span>列印時間：${new Date().toLocaleString("zh-TW",{hour12:false})}</span></div>
+  <div class="meta"><span>營業日：${d.replace(/-/g,"/")}</span><span>狀態：${closed?"已關帳（"+esc(rec.by)+" "+esc(rec.at)+(pendOf(s)?"，資料尚未上傳":"")+"）":"未關帳（預覽）"}</span><span>列印時間：${new Date().toLocaleString("zh-TW",{hour12:false})}</span></div>
   <div class="grid4">${[["營業額（含稅）",money(S0.total)],["未稅銷售額",money(S0.net)],["營業稅",money(S0.tax)],["交易筆數／件數",S0.n+" 筆／"+S0.qty+" 件"],
     ["實收現金",rec&&rec.cash!=null?money(rec.cash):"—"],["現金差額",rec&&rec.diff!=null?(rec.diff>0?"+":"")+money(rec.diff):"—"],["發票號碼",X.invs.length?esc(X.invs[0])+"～"+esc(X.invs[X.invs.length-1])+"（"+X.invs.length+" 張）":"—"],["作廢／三聯式／未填發票",S0.voids+"／"+S0.three+"／"+S0.noinv]]
     .map(([l,v])=>`<div><small>${l}</small>${v}</div>`).join("")}</div>
