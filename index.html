@@ -492,7 +492,7 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 const lname=l=>l.other?l.name:item(l.item).name,lcode=l=>l.other?'':item(l.item).code,exPrice=l=>l.price??(l.other?0:item(l.item).price)??0;
 const exSales=d=>d.returned?d.lines.reduce((a,l)=>a+(l.qty-(l.ret||0))*exPrice(l),0):0;
 // 設備清單：一般設備，加上三台機器；機器勾了才展開它的配件（g = 所屬機器）。
-const EQ_BASE=['零用金','捐款箱','LinePay','TWQR','DM','感謝卡','桌巾','外展桌','板凳','電風扇','收據','價格牌','酒精','衛生紙','延長線','大洋傘+腳'];
+const EQ_BASE=['零用金','捐款箱','LinePay','TWQR','收據','DM','感謝卡','大提袋','小提袋','桌巾','外展桌','板凳','電風扇','價格牌','酒精','衛生紙','延長線','大洋傘+腳'];
 const EQ_GROUPS=[['爆米花機',['試吃罐','鹹甜 2KG 裝爆米花','免洗杯','湯匙','手套']],['棉花糖機',['竹籤','飲用水','溫度計']],['茶桶',['免洗杯']]];
 // 平日外展只帶這幾樣，品項只有爆米花 100g
 const EQ_DAILY=['零用金','零錢箱','計算機','提籃'];
