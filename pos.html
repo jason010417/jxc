@@ -164,6 +164,14 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 #printArea{display:none}
 .noinv .invonly{display:none!important}
+.btn.bad{background:var(--bad);color:#fff;border-color:var(--bad)}
+.fold{background:var(--surface);border:1px solid var(--line);border-radius:8px;margin:0 0 8px}
+.fold>summary{cursor:pointer;list-style:none;padding:14px 40px 14px 16px;font-weight:700;font-size:1.05rem;display:block;position:relative}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::after{content:"▸";color:var(--muted);transition:transform .15s;position:absolute;right:16px;top:13px}
+.fold[open]>summary::after{transform:rotate(90deg)}
+.fold>summary span{font-weight:400}
+.foldbody{padding:0 16px 14px}
 .disc{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .disc button{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:8px 10px;font-size:1rem}
 .disc button[aria-pressed=true]{background:var(--key);color:#fff;border-color:var(--key);font-weight:700}
@@ -255,15 +263,16 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
       <button class="btn good" id="ptAdd">登記進貨</button>
     </div></div>
     <h2>進貨紀錄</h2>
-    <div class="tbl"><table><thead><tr><th class="l">日期</th><th class="l">門市</th><th class="l">來源</th><th class="l">品項</th><th>數量</th><th class="l">狀態</th></tr></thead><tbody id="inHist"></tbody></table></div>
+    <div class="tbl"><table><thead><tr><th class="l">日期</th><th class="l">門市</th><th class="l">來源</th><th class="l">品項</th><th>數量</th><th class="l">狀態</th><th></th></tr></thead><tbody id="inHist"></tbody></table></div>
   </section>
 
   <section id="v-stock" hidden>
     <h2>門市庫存</h2>
     <div class="row" style="margin-bottom:8px"><select id="stStore" aria-label="門市"></select><span class="hint" style="margin:0" id="stHint"></span></div>
     <div class="tbl"><table><thead id="stHead"></thead><tbody id="stBody"></tbody></table></div>
+    <div class="row" id="stSaveRow" style="margin-top:8px"><button class="btn good" id="stSave" style="padding:12px 22px;font-size:1.1rem">儲存盤點</button><button class="btn" id="stClear">清除填寫</button><span class="hint" style="margin:0" id="stMsg"></span></div>
     <h2>盤點與調整紀錄</h2>
-    <div class="tbl"><table><thead><tr><th class="l">日期</th><th class="l">品項</th><th>調整</th><th class="l">原因</th><th class="l">經手人</th></tr></thead><tbody id="adjBody"></tbody></table></div>
+    <div class="tbl"><table><thead><tr><th class="l">日期</th><th class="l">品項</th><th>調整</th><th class="l">原因</th><th class="l">經手人</th><th></th></tr></thead><tbody id="adjBody"></tbody></table></div>
   </section>
 
   <section id="v-day" hidden>
@@ -303,11 +312,12 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
   </section>
 
   <section id="v-set" hidden>
-    <div class="two">
-      <div>
-        <h2>發票</h2>
+    <div class="row" style="margin-bottom:8px"><label for="pkStore">門市</label><select id="pkStore"></select><span class="hint" style="margin:0">（商品按鈕、常用格子跟著這間門市；點下面每一列可以展開或收起）</span></div>
+    <details class="fold" data-fold="發票"><summary>發票</summary><div class="foldbody">
         <label class="card" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="optInv" style="width:20px;height:20px"><span>使用發票功能（手開發票號碼、未稅／稅額、三聯式、免稅品項）。<br><small style="color:var(--muted)">不勾就只算金額，結帳和報表都不顯示發票。只有本會同仁可以改。</small></span></label>
-        <h2>員工帳號（帳號＋密碼）</h2>
+        
+    </div></details>
+    <details class="fold" data-fold="員工帳號"><summary>員工帳號（帳號＋密碼）</summary><div class="foldbody">
         <p class="hint">每位員工一組帳號密碼，到任何門市都能登入，登入時選今天在哪間門市；日結報表會列出當天誰上班。權限跟「門市人員」一樣。密碼至少 6 個字，員工登入後可以自己改密碼。</p>
         <div class="tbl perm"><table><thead><tr><th class="l">姓名 / 帳號</th><th class="l">狀態</th><th></th></tr></thead><tbody id="sfBody"></tbody></table></div>
         <div class="card" style="margin-top:8px" id="sfForm"><div class="row">
@@ -316,7 +326,9 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
           <input type="text" id="sfPw" placeholder="密碼（至少 6 個字）" autocomplete="off" style="flex:1 1 120px">
           <button class="btn primary" id="sfAdd">新增員工</button>
         </div></div>
-        <h2>門市帳號（Google）</h2>
+        
+    </div></details>
+    <details class="fold" data-fold="門市帳號"><summary>門市帳號（Google）</summary><div class="foldbody">
         <p class="hint">本會同仁（進銷存「權限設定」名單裡的帳號）可以用全部門市，不用加在這裡。這裡加的是門市櫃台和場地方的 Gmail。只有擁有者可以新增或移除。</p>
         <div class="tbl perm"><table><thead><tr><th class="l">名稱 / Gmail</th><th class="l">身分</th><th class="l">門市</th><th></th></tr></thead><tbody id="acBody"></tbody></table></div>
         <div class="card" style="margin-top:8px" id="acForm"><div class="row">
@@ -326,7 +338,9 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
           <select id="acStore"></select>
           <button class="btn primary" id="acAdd">新增帳號</button>
         </div></div>
-        <h2>身分能做什麼</h2>
+        
+    </div></details>
+    <details class="fold" data-fold="身分能做什麼"><summary>身分能做什麼</summary><div class="foldbody">
         <div class="tbl perm"><table><thead><tr><th class="l">功能</th><th>本會同仁</th><th>門市人員</th><th>場地方</th></tr></thead><tbody>
           <tr><td class="l">收銀</td><td>全部門市</td><td>自己門市</td><td>—</td></tr>
           <tr><td class="l">今日交易、發票號碼</td><td>可改</td><td>自己門市可改</td><td>自己門市只能看</td></tr>
@@ -335,29 +349,30 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
           <tr><td class="l">作廢交易</td><td>✓</td><td>只能當天</td><td>—</td></tr>
           <tr><td class="l">月報表</td><td>全部門市</td><td>自己門市</td><td>自己門市</td></tr>
           <tr><td class="l">商品按鈕、門市帳號</td><td>✓</td><td>—</td><td>—</td></tr>
+          <tr><td class="l">刪除交易、進貨、盤點紀錄</td><td>✓</td><td>—</td><td>—</td></tr>
         </tbody></table></div>
-      </div>
-      <div>
-        <h2>門市商品按鈕</h2>
+
+        
+    </div></details>
+    <details class="fold" data-fold="門市商品按鈕"><summary>門市商品按鈕</summary><div class="foldbody">
         <p class="hint">先選門市（會跟收銀畫面的門市同步）。勾選的商品才會出現在收銀畫面的各個分類標籤底下，沒勾的不顯示。「常用」另外在下面的 4×4 格子設定。「免稅」打勾的品項開發票時不算稅，跟應稅商品一起賣會提醒分開開。品名和單價（含稅價）跟著進銷存的品項清單，要改請到進銷存改。</p>
-        <div class="row"><select id="pkStore"></select><input type="search" id="pkSearch" placeholder="搜尋品名" style="flex:1 1 140px"></div>
+        <div class="row"><input type="search" id="pkSearch" placeholder="搜尋品名" style="flex:1 1 140px"></div>
         <div id="pkList" style="margin-top:8px"></div>
-      </div>
-    </div>
-    <div class="two">
-      <div>
-        <h2>常用 4×4 格子（<span id="favStoreName"></span>）</h2>
+
+        
+    </div></details>
+    <details class="fold" data-fold="常用 4×4 格子"><summary>常用 4×4 格子（<span id="favStoreName"></span>）</summary><div class="foldbody">
         <p class="hint">每格輸入料號（例：103008-003）或組合代碼（例：G01），收銀畫面的「常用」會照這個位置排。空白的格子就空著。</p>
         <div class="favgrid" id="favGrid"></div>
         <datalist id="codeList"></datalist>
-      </div>
-      <div>
-        <h2>組合優惠</h2>
+
+        
+    </div></details>
+    <details class="fold" data-fold="組合優惠"><summary>組合優惠</summary><div class="foldbody">
         <p class="hint">例如「爆米花 2 包 90 元」。內容用「料號*數量」，多項用逗號隔開。賣出時會扣每一項的庫存，四間門市共用。</p>
         <div class="tbl"><table><thead><tr><th class="l">代碼</th><th class="l">名稱</th><th>售價</th><th class="l">內容</th><th></th></tr></thead><tbody id="cbBody"></tbody></table></div>
         <button class="btn primary" id="cbAdd" style="margin-top:8px">新增組合</button>
-      </div>
-    </div>
+    </div></details>
   </section>
   </div>
 </main>
@@ -824,7 +839,8 @@ function renderIn(){
   storeSel($("#ptStore"));$("#ptStore").hidden=ss.length<2;
   const pi=$("#ptItem"),keep=pi.value;pi.innerHTML=CAT.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");if(keep)pi.value=keep;
   const hist=ss.flatMap(s=>arr(s,"receipts")).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,40);
-  $("#inHist").innerHTML=hist.flatMap(r=>r.lines.map(l=>`<tr><td class="l">${r.date.slice(5).replace("-","/")}</td><td class="l">${SNAME[r.store]}</td><td class="l">${esc(r.src)}</td><td class="l">${esc(l.name||iname(l.id))}</td><td>${l.qty}${l.sent!=null?` <span class="pill bad">出 ${l.sent}</span>`:""}</td><td class="l"><span class="pill ${r.status==="已收"?"ok":"no"}">${r.status}</span></td></tr>`)).join("")||`<tr><td colspan="6" style="text-align:center">還沒有進貨紀錄</td></tr>`;
+  $("#inHist").innerHTML=hist.flatMap(r=>r.lines.map((l,i)=>`<tr><td class="l">${r.date.slice(5).replace("-","/")}</td><td class="l">${SNAME[r.store]}</td><td class="l">${esc(r.src)}</td><td class="l">${esc(l.name||iname(l.id))}</td><td>${l.qty}${l.sent!=null?` <span class="pill bad">出 ${l.sent}</span>`:""}</td><td class="l"><span class="pill ${r.status==="已收"?"ok":"no"}">${r.status}</span></td><td>${i===0&&isStaff()?(String(r.id).startsWith("x")?'<small style="color:var(--muted)">調撥單請在進銷存改</small>':`<button class="btn" data-rdel="${esc(r.id)}" data-s="${r.store}">刪除</button>`):""}</td></tr>`)).join("")||`<tr><td colspan="7" style="text-align:center">還沒有進貨紀錄</td></tr>`;
+  $("#inHist").querySelectorAll("[data-rdel]").forEach(b=>delBtn(b,`stores/${b.dataset.s}/receipts/${b.dataset.rdel}`,"已刪除這筆進貨，庫存已重算"));
 }
 $("#pendFind").oninput=renderIn;
 $("#ptAdd").onclick=async()=>{const q=parseInt($("#ptQty").value)||0,id=$("#ptItem").value;if(q<=0||!id)return;
@@ -833,22 +849,43 @@ $("#ptAdd").onclick=async()=>{const q=parseInt($("#ptQty").value)||0,id=$("#ptIt
 
 /* ---------- 庫存 ---------- */
 $("#stStore").onchange=renderStock;
+// 盤點：整張填完按一次「儲存盤點」。填到一半的數字先存在這台電腦（重新整理也不會不見）。
+let ST={};try{ST=JSON.parse(localStorage.getItem("jxcpos-count")||"{}")||{}}catch(e){}
+const stKeep=()=>{try{localStorage.setItem("jxcpos-count",JSON.stringify(ST))}catch(e){}};
+function stDiffs(s){const m=ST[s]||{};return storeItems(s).map(id=>{const r=m[id];if(!r||r.v===""||r.v==null)return null;const d=parseInt(r.v)-stockOf(s,id);return isNaN(d)?null:{id,d,reason:r.reason||"盤點"}}).filter(Boolean)}
+function stMsgUpd(s){const f=stDiffs(s).length,ch=stDiffs(s).filter(x=>x.d).length;
+  $("#stMsg").textContent=f?`已填 ${f} 項，其中 ${ch} 項數量不同。沒填的品項不會改。`:"在「實點」欄填數量（按 Enter 跳下一項），全部填完再按「儲存盤點」。沒填的品項不會改。"}
 function renderStock(){
-  $("#info").innerHTML="";storeSel($("#stStore"));const s=$("#stStore").value,ro=isVenue();
-  $("#stHint").textContent=ro?"庫存＝收貨 − 賣出 ± 盤點調整。":"庫存＝收貨 − 賣出 ± 調整。盤點時填「實點」按儲存，差額會記成調整。第一次使用請先全部盤點一次。";
-  $("#stHead").innerHTML=`<tr><th class="l">品項</th><th>單價</th><th>目前庫存</th>${ro?"":`<th>實點</th><th class="l">原因</th><th></th>`}</tr>`;
-  const ids=storeItems(s);
-  $("#stBody").innerHTML=ids.map(id=>{const q=stockOf(s,id);return `<tr data-id="${esc(id)}"><td class="l">${esc(iname(id))}</td><td>${CATM[id]&&CATM[id].price||"—"}</td><td class="${q<0?"neg":""}"><b>${q}</b></td>${ro?"":`
-    <td><input type="number" min="0" style="width:70px;text-align:right" aria-label="實點"></td>
-    <td class="l"><select aria-label="原因"><option>盤點</option><option>報廢</option><option>退回工廠</option><option>試吃／贈送</option></select></td>
-    <td><button class="btn">儲存</button></td>`}</tr>`}).join("")||`<tr><td colspan="6" style="text-align:center">這間門市還沒有商品，先到「進貨」收貨或在「設定」勾選商品</td></tr>`;
-  if(!ro)$("#stBody").querySelectorAll("tr[data-id]").forEach(tr=>tr.querySelector("button").onclick=async()=>{
-    const v=tr.querySelector("input").value;if(v==="")return;const id=tr.dataset.id,d=parseInt(v)-stockOf(s,id);
-    if(d===0){toast("數量正確，不用調整");return}const aid=newId();
-    if(await put(`stores/${s}/adj/${aid}`,{id,name:iname(id),aid,date:today(),qty:d,reason:tr.querySelector("select").value,by:ME.name}))toast(`已調整 ${d>0?"+":""}${d}`)});
+  $("#info").innerHTML="";storeSel($("#stStore"));const s=$("#stStore").value,ro=isVenue(),m=ST[s]=ST[s]||{};
+  $("#stHint").textContent=ro?"庫存＝收貨 − 賣出 ± 盤點調整。":"庫存＝收貨 − 賣出 ± 調整。第一次使用請先全部盤點一次。";
+  $("#stHead").innerHTML=`<tr><th class="l">品項</th><th>單價</th><th>目前庫存</th>${ro?"":`<th>實點</th><th>差異</th><th class="l">原因</th>`}</tr>`;
+  const ids=storeItems(s),RS=["盤點","報廢","退回工廠","試吃／贈送"];
+  const dcell=id=>{const r=m[id];if(!r||r.v===""||r.v==null)return"";const d=parseInt(r.v)-stockOf(s,id);return isNaN(d)?"":d===0?'<span class="pill ok">正確</span>':`<b class="${d<0?"neg":""}">${d>0?"+":""}${d}</b>`};
+  $("#stBody").innerHTML=ids.map(id=>{const q=stockOf(s,id),r=m[id]||{};return `<tr data-id="${esc(id)}"><td class="l">${esc(iname(id))}</td><td>${CATM[id]&&CATM[id].price||"—"}</td><td class="${q<0?"neg":""}"><b>${q}</b></td>${ro?"":`
+    <td><input type="number" min="0" inputmode="numeric" value="${esc(r.v??"")}" style="width:80px;text-align:right;font-size:1.05rem" aria-label="實點"></td>
+    <td data-d>${dcell(id)}</td>
+    <td class="l"><select aria-label="原因">${RS.map(o=>`<option${o===(r.reason||"盤點")?" selected":""}>${o}</option>`).join("")}</select></td>`}</tr>`}).join("")||`<tr><td colspan="6" style="text-align:center">這間門市還沒有商品，先到「進貨」收貨或在「設定」勾選商品</td></tr>`;
+  $("#stSaveRow").hidden=ro||!ids.length;
+  if(!ro){stMsgUpd(s);const rows=[...$("#stBody").querySelectorAll("tr[data-id]")];
+    rows.forEach((tr,i)=>{const id=tr.dataset.id,inp=tr.querySelector("input"),sel=tr.querySelector("select");
+      inp.oninput=()=>{(m[id]=m[id]||{}).v=inp.value;stKeep();tr.querySelector("[data-d]").innerHTML=dcell(id);stMsgUpd(s)};
+      inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const n=rows[i+1];if(n)n.querySelector("input").focus()}};
+      sel.onchange=()=>{(m[id]=m[id]||{}).reason=sel.value;stKeep()}})}
   const adj=arr(s,"adj").sort((a,b)=>b.date.localeCompare(a.date)||String(b.aid).localeCompare(String(a.aid)));
-  $("#adjBody").innerHTML=adj.map(a=>`<tr><td class="l">${a.date.slice(5).replace("-","/")}</td><td class="l">${esc(a.name||iname(a.id))}</td><td class="${a.qty<0?"neg":""}">${a.qty>0?"+":""}${a.qty}</td><td class="l">${esc(a.reason)}</td><td class="l">${esc(a.by||"—")}</td></tr>`).join("")||`<tr><td colspan="5" style="text-align:center">還沒有盤點調整</td></tr>`;
+  $("#adjBody").innerHTML=adj.map(a=>`<tr><td class="l">${a.date.slice(5).replace("-","/")}</td><td class="l">${esc(a.name||iname(a.id))}</td><td class="${a.qty<0?"neg":""}">${a.qty>0?"+":""}${a.qty}</td><td class="l">${esc(a.reason)}</td><td class="l">${esc(a.by||"—")}</td><td>${isStaff()?`<button class="btn" data-adel="${esc(a.aid)}">刪除</button>`:""}</td></tr>`).join("")||`<tr><td colspan="6" style="text-align:center">還沒有盤點調整</td></tr>`;
+  $("#adjBody").querySelectorAll("[data-adel]").forEach(b=>delBtn(b,`stores/${s}/adj/${b.dataset.adel}`,"已刪除這筆調整，庫存已重算"));
 }
+
+$("#stClear").onclick=()=>{const s=$("#stStore").value;ST[s]={};stKeep();renderStock()};
+$("#stSave").onclick=async()=>{const s=$("#stStore").value,list=stDiffs(s),ch=list.filter(x=>x.d),b=$("#stSave");
+  if(!list.length){toast("還沒有填任何實點數量");return}
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent=ch.length?`再按一次確認（${ch.length} 項要調整）`:"再按一次確認";clearTimeout(b.t);b.t=setTimeout(()=>{b.dataset.armed="";b.textContent="儲存盤點"},6000);return}
+  clearTimeout(b.t);b.dataset.armed="";b.textContent="儲存盤點";b.disabled=true;let ok=true;const T=today();
+  for(const x of ch){const aid=newId();if(!await put(`stores/${s}/adj/${aid}`,{id:x.id,name:iname(x.id),aid,date:T,qty:x.d,reason:x.reason,by:ME.name})){ok=false;break}}
+  b.disabled=false;if(!ok)return;ST[s]={};stKeep();renderStock();toast(ch.length?`盤點已儲存，調整了 ${ch.length} 項`:"盤點已儲存，數量都正確")};
+// 管理員（擁有者、本會同仁）刪除資料：按兩次確認
+function delBtn(b,path,msg){let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次刪除";b.classList.add("bad");setTimeout(()=>{armed=false;b.textContent="刪除";b.classList.remove("bad")},5000);return}
+  b.disabled=true;if(await put(path,null))toast(msg)}}
 
 /* ---------- 今日交易 ---------- */
 $("#dyDate").value=today();["dyStore","dyDate"].forEach(k=>$("#"+k).onchange=renderDay);$("#dyFind").oninput=renderDay;
@@ -863,7 +900,8 @@ function renderDay(){
   const canVoid=x=>!isVenue()&&(isStaff()||x.date===today());
   const one=(x,k,ph)=>isVenue()||x.void?(x[k]?esc(x[k]):'<span class="pill no">未填</span>'):`<input type="text" value="${esc(x[k]||"")}" data-inv="${esc(x.id)}" data-k="${k}" data-s="${x.store}" placeholder="${ph}" style="width:130px;text-transform:uppercase" autocomplete="off" aria-label="發票號碼">`;
   const invCell=x=>mixed(x.lines)||x.inv2?`<div style="display:flex;flex-direction:column;gap:2px"><small>應稅</small>${one(x,"inv","應稅發票號碼")}<small>免稅</small>${one(x,"inv2","免稅發票號碼")}</div>`:one(x,"inv","輸入發票號碼");
-  $("#dyBody").innerHTML=list.map(x=>`<tr style="${x.void?"opacity:.5;text-decoration:line-through":""}"><td class="l">${x.no}</td><td class="l">${f2?x.date.slice(5).replace("-","/")+" ":""}${x.time}</td><td class="l invonly">${INV()?invCell(x):""}</td><td class="l">${SNAME[x.store]}</td><td class="l" style="white-space:normal">${x.lines.map(l=>esc(l.name||iname(l.id))+" ×"+l.qty).join("、")}</td><td>${money(x.total)}${x.disc||x.allow?`<span class="taxline">原價 ${money(x.sub)}${x.disc?"・折扣 "+esc(x.discTxt||"")+" −"+money(x.disc):""}${x.allow?"・折讓 −"+money(x.allow):""}</span>`:""}${INV()?`<span class="taxline">未稅 ${money(taxOf(x).taxN+taxOf(x).taxF)}／稅 ${money(taxOf(x).taxT)}</span>`:""}</td><td class="l">${x.cust||"—"}</td><td>${INV()?`<button class="btn" data-ref="${esc(x.id)}" data-s="${x.store}" style="margin-right:4px">${x.itype==="3"?"三聯":"二聯"}</button>`:""}${!x.void&&canVoid(x)?`<button class="btn" data-void="${esc(x.id)}" data-s="${x.store}">作廢</button>`:x.void?'<span class="pill bad">已作廢</span>':""}</td></tr>`).join("")||`<tr><td colspan="8" style="text-align:center">${f2?"找不到這個發票號碼":"這天沒有交易"}</td></tr>`;
+  $("#dyBody").innerHTML=list.map(x=>`<tr style="${x.void?"opacity:.5;text-decoration:line-through":""}"><td class="l">${x.no}</td><td class="l">${f2?x.date.slice(5).replace("-","/")+" ":""}${x.time}</td><td class="l invonly">${INV()?invCell(x):""}</td><td class="l">${SNAME[x.store]}</td><td class="l" style="white-space:normal">${x.lines.map(l=>esc(l.name||iname(l.id))+" ×"+l.qty).join("、")}</td><td>${money(x.total)}${x.disc||x.allow?`<span class="taxline">原價 ${money(x.sub)}${x.disc?"・折扣 "+esc(x.discTxt||"")+" −"+money(x.disc):""}${x.allow?"・折讓 −"+money(x.allow):""}</span>`:""}${INV()?`<span class="taxline">未稅 ${money(taxOf(x).taxN+taxOf(x).taxF)}／稅 ${money(taxOf(x).taxT)}</span>`:""}</td><td class="l">${x.cust||"—"}</td><td>${INV()?`<button class="btn" data-ref="${esc(x.id)}" data-s="${x.store}" style="margin-right:4px">${x.itype==="3"?"三聯":"二聯"}</button>`:""}${!x.void&&canVoid(x)?`<button class="btn" data-void="${esc(x.id)}" data-s="${x.store}">作廢</button>`:x.void?'<span class="pill bad">已作廢</span>':""}${isStaff()?` <button class="btn" data-sdel="${esc(x.id)}" data-s="${x.store}">刪除</button>`:""}</td></tr>`).join("")||`<tr><td colspan="8" style="text-align:center">${f2?"找不到這個發票號碼":"這天沒有交易"}</td></tr>`;
+  $("#dyBody").querySelectorAll("[data-sdel]").forEach(b=>delBtn(b,`stores/${b.dataset.s}/sales/${b.dataset.sdel}`,"已刪除這筆交易"));
   $("#dyBody").querySelectorAll("[data-void]").forEach(b=>{let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次確認";return}
     const x={...D[b.dataset.s].sales[b.dataset.void],void:true,voidBy:ME.name,voidAt:new Date().toISOString()};b.disabled=true;
     if(await put(`stores/${b.dataset.s}/sales/${x.id}`,x))toast("已作廢，庫存已退回")}});
@@ -966,6 +1004,8 @@ function renderMonth(){
 $("#acStore").innerHTML=STORES.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join("");
 $("#pkStore").innerHTML=STORES.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join("");
 $("#pkStore").onchange=()=>{const v=$("#pkStore").value;if(myStores().includes(v)){posStore=v;try{localStorage.setItem("jxcpos-store",v)}catch(e){}}renderSet()};$("#pkSearch").oninput=renderSet;
+let FOLD={};try{FOLD=JSON.parse(localStorage.getItem("jxcpos-fold")||"{}")||{}}catch(e){}
+document.querySelectorAll("details.fold").forEach(d=>{d.open=!!FOLD[d.dataset.fold];d.addEventListener("toggle",()=>{FOLD[d.dataset.fold]=d.open;try{localStorage.setItem("jxcpos-fold",JSON.stringify(FOLD))}catch(e){}})});
 function renderSet(){
   if(posStore)$("#pkStore").value=posStore;
   $("#info").innerHTML="";const own=ME.role==="owner";
