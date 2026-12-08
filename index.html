@@ -984,7 +984,11 @@ function posWatch(){if(!window.jxcPos||posWatch.on)return;posWatch.on=true;
       if(!r||(r.status==='待收'&&(r.shipped!==(stepN(d)>=3)||r.store!==to)))jxcPos.set(`stores/${to}/receipts/x${pid(d.no)}`,posReceipt(d)).catch(()=>{})});
     list.forEach(r=>{if(r.doc&&r.status==='待收'&&!S.docs.some(d=>d.no===r.doc&&d.xfer))jxcPos.remove(`stores/${r.store}/receipts/${r.id}`).catch(()=>{})});
     if(ch){save();scheduleRender()}})}
-const xferLocs=()=>[...new Set([WH,...STORES,...S.docs.filter(d=>d.kind==='SO'&&d.xfer).map(d=>d.party).filter(p=>p&&p!=='—')])];
+// 以前打過的同一間門市不同寫法（例如「國道門市」）不再另外列出，只留一個正式名稱
+// 門市名稱以顧客資料 O-00000000-001～004 的名稱為準（例如 002 南投國道休息站），沒有才用預設名稱
+const STORE_CODES=['O-00000000-001','O-00000000-002','O-00000000-003','O-00000000-004'];
+const storeNames=()=>STORES.map(n=>{const k=posKey(n),c=(S.customers||[]).find(c=>STORE_CODES.includes(c.code)&&posKey(c.name)===k);return c?c.name:n});
+const xferLocs=()=>[...new Set([WH,...storeNames(),...S.docs.filter(d=>d.kind==='SO'&&d.xfer).map(d=>d.party).filter(p=>p&&p!=='—'&&p!==WH&&!(typeof posKey==='function'&&posKey(p)))])];
 function typeUI(){const x=$('#f-type')&&$('#f-type').value==='xfer';const l=$('#f-partyLbl');if(l)l.textContent=x?'調撥到（地點）':KINDS.SO.party;if(x&&$('#partyInfo'))$('#partyInfo').hidden=true;
   const f=$('#f-party');if(!f)return;let dl=$('#f-xlocs');if(!dl){f.insertAdjacentHTML('afterend','<datalist id="f-xlocs"></datalist>');dl=$('#f-xlocs')}
   dl.innerHTML=xferLocs().map(p=>`<option value="${esc(p)}">`).join('');f.setAttribute('list',x?'f-xlocs':'f-parties');f.placeholder=x?'點下面的地點，或自己輸入':'打字會從顧客資料提示';
