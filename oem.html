@@ -208,21 +208,22 @@ input,select{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);bo
 </style>
 <style>
 /* 代工頁面自己的樣式 */
-textarea{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0;width:100%;min-height:4.5em;resize:vertical}
-.addrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:end;background:var(--surface-2);padding:10px;border-radius:6px}
-.addrow .wide{grid-column:span 2}
-@media (max-width:520px){.addrow .wide{grid-column:1/-1}}
-td.wrap{white-space:pre-wrap;min-width:16em}
-.comm{border-left:4px solid var(--line);padding:8px 12px;background:var(--surface-2);border-radius:6px;display:flex;flex-direction:column;gap:4px}
-.comm.todo{border-color:var(--warn);background:var(--warn-soft)}
-.comm .h{font-size:12px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.comm .c{white-space:pre-wrap}
-.comm .t{font-size:13px;color:var(--warn)}
-.comm.done .t{color:var(--muted);text-decoration:line-through}
-.paper .spec{white-space:pre-wrap;border:1px solid var(--paper-line);padding:6px 8px;min-height:5em}
+textarea{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0;width:100%;min-height:3em;resize:vertical}
+.fl{display:grid;gap:8px;align-items:end}
+.fl.rc{grid-template-columns:minmax(0,1.6fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,.8fr) auto}
+.fl.bom{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto}
+.fl.sc{grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.8fr)}
+.fl.dl{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}
+.fl.rt{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,.8fr)}
+@media (max-width:640px){.fl.rc,.fl.bom,.fl.sc,.fl.dl,.fl.rt{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.ro{font-size:14px;padding:7px 0}
+.box{background:var(--surface-2);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+td.wrap{white-space:pre-wrap;min-width:12em}
 .paper td.wrap{white-space:pre-wrap;min-width:0}
 .paper td.n{white-space:nowrap}
 .paper .big{font-size:1.4em;font-weight:700}
+.chk{width:auto!important}
+tr.off td{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -250,8 +251,8 @@ td.wrap{white-space:pre-wrap;min-width:16em}
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script>
-/* 代工管理：接客戶代工，從接單、收料、加工、交貨到請款收款，加上與客戶的溝通紀錄。
-   資料獨立存在 jxc/oem/<單號>，不會動到進銷存的庫存。 */
+/* 代工管理（接客戶代工）：代工商品設定（每件用料）、收料單、生產單、交貨單、請款單，以及「對方料庫存」。
+   資料獨立存在 jxc/oem/p（代工商品）與 jxc/oem/d（單據），不會動到進銷存的庫存。 */
 const FIREBASE_CONFIG={
   apiKey:"AIzaSyACV9lvcVKHa8q_Lmdzyg-U1SzmlsGz9Uo",
   authDomain:"erp-app-90278.firebaseapp.com",
@@ -264,6 +265,7 @@ const FIREBASE_CONFIG={
 const OWNER='jason010417@gmail.com';
 const COMPANY={name:'觀心園愛心庇護工場',line:'南投縣草屯鎮中正路557之55號　TEL：049-2561763　E-mail：ksy20250101@gmail.com'};
 const $=s=>document.querySelector(s);
+const $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
 const fmt=n=>(Math.round(num(n)*100)/100).toLocaleString('zh-TW');
@@ -275,370 +277,338 @@ const ymd=s=>s?String(s).replace(/-/g,'/'):'';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2200)}
 
-let fdb=null,auth=null,me='';
-const JOBS=new Map();let CUSTS=[];
-let view={page:'list',no:null,filter:'open',q:''};
+let fdb=null,me='';
+const P=new Map(),D=new Map();let CUSTS=[];
+const KINDS={RC:{name:'收料單',sign:['送料人（客戶）','點收人','主管']},MO:{name:'生產單',sign:['作業人員','品管','主管']},DL:{name:'交貨單',sign:['交貨人','客戶簽收','主管']},BL:{name:'請款單',sign:['製表','主管','客戶簽收']}};
+const PAGES=[['stock','對方料庫存'],['RC','收料單'],['MO','生產單'],['DL','交貨單'],['BL','請款單'],['prod','代工商品設定']];
+let view={page:'stock',form:null,edit:null,cust:''};
 const enc=d=>({j:JSON.stringify(d)});
 const dec=v=>{try{return v&&typeof v.j==='string'?JSON.parse(v.j):null}catch(e){return null}};
 const mkey=e=>String(e||'').trim().toLowerCase().replace(/\./g,',');
+const shortName=()=>(me||'').split('@')[0];
 
-/* ---------- 計算 ---------- */
-const STEPS=[['new','接單'],['mat','收料'],['work','加工'],['ship','交貨'],['bill','請款'],['paid','收款']];
-function sums(j){
-  const work=j.work||[],ship=j.ship||[];
-  const done=work.reduce((a,w)=>a+num(w.qty),0),loss=work.reduce((a,w)=>a+num(w.loss),0),hours=work.reduce((a,w)=>a+num(w.hours),0);
-  const shipped=ship.reduce((a,s)=>a+num(s.qty),0);
-  const base=j.unitType==='hour'?hours:shipped;
-  const calc=base*num(j.price)+num(j.extra);
-  return {done,loss,hours,shipped,calc};
-}
-function status(j){
-  if(j.cancel)return 'cancel';
-  if(j.bill&&j.bill.paid)return 'paid';
-  if(j.bill&&j.bill.date)return 'bill';
-  const s=sums(j);
-  if(num(j.qty)>0&&s.shipped>=num(j.qty))return 'ship';
-  if(s.shipped>0)return 'ship';
-  if((j.work||[]).length)return 'work';
-  if((j.mats||[]).length)return 'mat';
-  return 'new';
-}
-const ST_NAME={new:'已接單',mat:'已收料',work:'加工中',ship:'已交貨',bill:'已請款',paid:'已收款',cancel:'已取消'};
-const ST_PILL={new:'mid',mat:'mid',work:'warn',ship:'warn',bill:'warn',paid:'ok',cancel:'bad'};
-function statusText(j){const s=status(j);if(s==='ship'){const x=sums(j);if(num(j.qty)>0&&x.shipped<num(j.qty))return '部分交貨'}return ST_NAME[s]}
-const openTodos=j=>(j.comms||[]).filter(c=>c.todo&&!c.done);
-const isOpen=j=>!['paid','cancel'].includes(status(j));
+/* ---------- 單位 ---------- */
 const WT={g:1,'公克':1,kg:1000,'公斤':1000,'台斤':600,'斤':600,'兩':37.5};
 const isW=u=>Object.prototype.hasOwnProperty.call(WT,u);
-// 換算到料表的單位；單位對不起來時回傳 null
 function conv(q,u,bu){q=num(q);if(!u||!bu||u===bu)return q;if(isW(u)&&isW(bu))return q*WT[u]/WT[bu];return null}
-// 重量一律顯示公斤＋台斤，其他照單位
-function fq(q,u){if(isW(u)){const g=num(q)*WT[u];return `${fmt(g/1000)} 公斤<br><small style="color:var(--muted)">${fmt(g/600)} 台斤</small>`}return `${fmt(q)} ${esc(u||'')}`}
-function fqp(q,u){if(isW(u)){const g=num(q)*WT[u];return `${fmt(g/1000)} 公斤<br><small>${fmt(g/600)} 台斤</small>`}return `${fmt(q)} ${esc(u||'')}`}
-// 物料對帳：收到 − 成品用掉 − 殘次／破損 − 退還 ＝ 應剩（剩料退完後就是製程損耗）
-function recon(j){
-  const s=sums(j),m=new Map();
-  const get=(name,unit)=>{if(!m.has(name))m.set(name,{name,unit:unit||'',per:null,in:0,used:0,scrap:0,out:0,bad:0});return m.get(name)};
-  (j.bom||[]).forEach(b=>{const o=get(b.name,b.unit);o.per=num(b.per);o.used=s.done*o.per});
-  (j.mats||[]).forEach(r=>{const o=get(r.name,r.unit);const q=conv(r.qty,r.unit||o.unit,o.unit);if(q===null){o.bad++;return}if(r.dir==='out')o.out+=q;else o.in+=q});
-  (j.work||[]).forEach(w=>(w.scrap||[]).forEach(x=>{const o=get(x.name,x.unit);const q=conv(x.qty,x.unit||o.unit,o.unit);if(q===null){o.bad++;return}o.scrap+=q}));
-  return [...m.values()].map(o=>{const r={...o,left:o.in-o.used-o.scrap-o.out,yield:o.in?o.used/o.in:null,act:null,loss:null,avg:null};
-    const c=(j.counts||{})[o.name];
-    if(c){const q=conv(c.qty,c.unit||o.unit,o.unit);if(q!==null){r.act=q;r.cdate=c.date;r.loss=r.left-q;if(s.done)r.avg=(o.in-o.scrap-o.out-q)/s.done}}
-    return r});
+function fq(q,u,paper){if(isW(u)){const g=num(q)*WT[u];return `${fmt(g/1000)} 公斤<br><small${paper?'':' style="color:var(--muted)"'}>${fmt(g/600)} 台斤</small>`}return `${fmt(q)} ${esc(u||'')}`}
+
+/* ---------- 查詢 ---------- */
+const prods=c=>[...P.values()].filter(p=>!c||p.cust===c).sort((a,b)=>(a.cust+a.name).localeCompare(b.cust+b.name,'zh-Hant'));
+const pname=id=>{const p=P.get(id);return p?p.name:'（已刪除商品）'};
+const docs=k=>[...D.values()].filter(d=>d.kind===k).sort((a,b)=>(b.date+b.no)>(a.date+a.no)?1:-1);
+const custs=()=>{const s=new Set(CUSTS);P.forEach(p=>s.add(p.cust));return [...s].filter(Boolean)};
+const pcusts=()=>[...new Set(prods().map(p=>p.cust))];
+// 某客戶的某種料以哪個單位記庫存：照代工商品設定裡第一次出現的單位
+function matUnit(c,m){for(const p of prods(c))for(const b of p.bom||[])if(b.mat===m)return b.unit;return ''}
+function matsOf(c){const s=new Set();prods(c).forEach(p=>(p.bom||[]).forEach(b=>s.add(b.mat)));return [...s]}
+
+// 對方料庫存：原料＝收料 − 生產用掉 − 殘次 − 歸還原料 + 盤點調整；廢料＝殘次 − 歸還廢料
+function stock(){
+  const M=new Map(),F=new Map();
+  const mk=(c,m,u)=>{const k=c+'\u0001'+m;if(!M.has(k))M.set(k,{cust:c,mat:m,unit:matUnit(c,m)||u||'',in:0,used:0,scrap:0,retRaw:0,retScrap:0,adj:0,bad:0});return M.get(k)};
+  const add=(o,f,q,u)=>{const v=conv(q,u||o.unit,o.unit);if(v===null)o.bad++;else o[f]+=v};
+  const fk=id=>{if(!F.has(id)){const p=P.get(id);F.set(id,{id,cust:p?p.cust:'',name:pname(id),unit:p?p.unit:'',made:0,bad:0,out:0})}return F.get(id)};
+  [...D.values()].sort((a,b)=>a.date<b.date?-1:1).forEach(d=>{
+    if(d.kind==='RC')(d.lines||[]).forEach(l=>add(mk(d.cust,l.mat,l.unit),'in',l.qty,l.unit));
+    if(d.kind==='MO'){const p=P.get(d.prod);const c=d.cust||(p&&p.cust);
+      (d.use||[]).forEach(u=>add(mk(c,u.mat,u.unit),'used',u.qty,u.unit));
+      (d.scrap||[]).forEach(x=>add(mk(c,x.mat,x.unit),'scrap',x.qty,x.unit));
+      const f=fk(d.prod);f.made+=num(d.qty);f.bad+=num(d.bad)}
+    if(d.kind==='DL'){(d.lines||[]).forEach(l=>{fk(l.prod).out+=num(l.qty)});
+      (d.rets||[]).forEach(r=>add(mk(d.cust,r.mat,r.unit),r.type==='scrap'?'retScrap':'retRaw',r.qty,r.unit))}
+    if(d.kind==='AJ')add(mk(d.cust,d.mat,d.unit),'adj',d.delta,d.unit);
+  });
+  const mats=[...M.values()].map(o=>({...o,raw:o.in-o.used-o.scrap-o.retRaw+o.adj,scrapLeft:o.scrap-o.retScrap}));
+  return {mats,fin:[...F.values()].map(f=>({...f,left:f.made-f.out}))};
 }
-function matBal(j){const m=new Map();(j.mats||[]).forEach(r=>{const k=r.name+'｜'+(r.unit||'');const o=m.get(k)||{name:r.name,unit:r.unit||'',in:0,out:0};if(r.dir==='out')o.out+=num(r.qty);else o.in+=num(r.qty);m.set(k,o)});return [...m.values()]}
+const rawOf=(c,m)=>{const o=stock().mats.find(x=>x.cust===c&&x.mat===m);return o||null};
+// 交貨單每一列還沒請款的數量
+function unbilled(){const used=new Map();docs('BL').forEach(b=>(b.lines||[]).forEach(l=>{const k=l.dl+'#'+l.li;used.set(k,(used.get(k)||0)+num(l.qty))}));
+  const out=[];docs('DL').forEach(d=>(d.lines||[]).forEach((l,i)=>{const k=d.no+'#'+i;const rest=num(l.qty)-(used.get(k)||0);out.push({dl:d.no,li:i,date:d.date,cust:d.cust,prod:l.prod,qty:num(l.qty),rest})}));return out}
+const blTotal=b=>(b.lines||[]).reduce((a,l)=>a+num(l.qty)*num(l.price),0)+num(b.extra);
 
 /* ---------- 存檔 ---------- */
-async function saveJob(j,msg){
-  j.upd=nowStr();j.updBy=me;
-  JOBS.set(j.no,j);render();
-  try{await fdb.ref('jxc/oem/'+j.no).set(enc(j));if(msg)toast(msg)}catch(e){toast('沒有存成功，請檢查網路後再試一次')}
+async function put(path,map,key,obj,msg){
+  if(obj===null)map.delete(key);else map.set(key,obj);render();
+  try{if(obj===null)await fdb.ref('jxc/oem/'+path+'/'+key).remove();else await fdb.ref('jxc/oem/'+path+'/'+key).set(enc(obj));if(msg)toast(msg)}catch(e){toast('沒有存成功，請檢查網路後再試一次')}
 }
-function nextNo(date){
-  const d=(date||today()).replace(/-/g,'');const pre='OEM-'+d+'-';
-  let n=0;JOBS.forEach((_,k)=>{if(k.startsWith(pre))n=Math.max(n,parseInt(k.slice(pre.length))||0)});
-  return pre+pad(n+1);
-}
+const saveDoc=(d,msg)=>{d.upd=nowStr();d.updBy=shortName();return put('d',D,d.no,d,msg)};
+const saveProd=(p,msg)=>put('p',P,p.id,p,msg);
+function nextNo(kind,date){const pre=kind+'-'+(date||today()).replace(/-/g,'')+'-';let n=0;D.forEach((_,k)=>{if(k.startsWith(pre))n=Math.max(n,parseInt(k.slice(pre.length))||0)});return pre+pad(n+1)}
 
 /* ---------- 畫面 ---------- */
-const PAGES=[['list','代工單'],['todo','待辦／待回覆'],['new','＋ 新增代工單']];
-function renderTabs(){$('#tabs').innerHTML=PAGES.map(([k,n])=>`<button type="button" data-tab="${k}" ${view.page===k?'aria-current="page"':''}>${n}${k==='todo'?todoBadge():''}</button>`).join('')}
-function todoBadge(){let n=0;JOBS.forEach(j=>{if(!j.cancel)n+=openTodos(j).length});return n?` <span class="pill warn">${n}</span>`:''}
+function renderTabs(){$('#tabs').innerHTML=PAGES.map(([k,n])=>`<button type="button" data-tab="${k}" ${view.page===k?'aria-current="page"':''}>${n}</button>`).join('')}
 function fillLists(){
-  const c=new Set(CUSTS);JOBS.forEach(j=>j.cust&&c.add(j.cust));
-  $('#dlCust').innerHTML=[...c].map(x=>`<option value="${esc(x)}">`).join('');
-  const m=new Set(),p=new Set();JOBS.forEach(j=>{(j.mats||[]).forEach(r=>r.name&&m.add(r.name));(j.bom||[]).forEach(b=>b.name&&m.add(b.name));[j.owner,...(j.work||[]).map(w=>w.people)].forEach(x=>x&&p.add(x))});
+  $('#dlCust').innerHTML=custs().map(x=>`<option value="${esc(x)}">`).join('');
+  const m=new Set(),pp=new Set();P.forEach(p=>(p.bom||[]).forEach(b=>m.add(b.mat)));D.forEach(d=>{if(d.people)pp.add(d.people)});
   $('#dlMat').innerHTML=[...m].map(x=>`<option value="${esc(x)}">`).join('');
-  $('#dlPeople').innerHTML=[...p].map(x=>`<option value="${esc(x)}">`).join('');
+  $('#dlPeople').innerHTML=[...pp].map(x=>`<option value="${esc(x)}">`).join('');
 }
 function render(){
   renderTabs();fillLists();
-  const m=$('#main');
-  if(view.page==='job'&&JOBS.has(view.no))m.innerHTML=jobView(JOBS.get(view.no));
-  else if(view.page==='edit')m.innerHTML=jobForm(JOBS.get(view.no));
-  else if(view.page==='new'){m.innerHTML=jobForm(null,view.copy);view.copy=null}
-  else if(view.page==='todo')m.innerHTML=todoView();
-  else{view.page='list';m.innerHTML=listView()}
+  const m=$('#main'),pg=view.page;
+  if(pg==='prod')m.innerHTML=prodPage();
+  else if(KINDS[pg])m.innerHTML=docPage(pg);
+  else{view.page='stock';m.innerHTML=stockPage()}
+  if(view.form)afterForm();
 }
-function listView(){
-  const q=view.q.trim();
-  const all=[...JOBS.values()].sort((a,b)=>(b.no>a.no?1:-1));
-  const rows=all.filter(j=>(view.filter==='all'||(view.filter==='open'?isOpen(j):!isOpen(j)))&&(!q||[j.no,j.cust,j.title,j.owner].join(' ').includes(q)));
-  const nOpen=all.filter(isOpen).length,unpaid=all.filter(j=>status(j)==='bill').reduce((a,j)=>a+num(j.bill.amount),0);
-  const late=all.filter(j=>isOpen(j)&&j.due&&j.due<today()&&!['ship','bill'].includes(status(j))).length;
-  return `<div><h2>接客戶代工</h2><p class="lead">一張代工單記一個案子：接單、收料、加工、交貨、請款，還有每次和客戶溝通的內容。這裡的料與成品不進進銷存庫存。</p></div>
-  <div class="tiles"><div class="tile"><span class="k">進行中</span><span class="v">${nOpen}</span></div>
-  <div class="tile ${late?'alert':''}"><span class="k">超過交期還沒交貨</span><span class="v">${late}</span></div>
-  <div class="tile ${unpaid?'alert':''}"><span class="k">已請款未收</span><span class="v">${money(unpaid)}</span></div></div>
-  <section class="panel"><div class="row between"><div class="seg" role="group">${[['open','進行中'],['closed','已結案'],['all','全部']].map(([k,n])=>`<button type="button" data-filter="${k}" aria-pressed="${view.filter===k}">${n}</button>`).join('')}</div>
-  <input id="q" placeholder="搜尋單號、客戶、代工內容" value="${esc(view.q)}" style="max-width:260px"></div>
-  ${rows.length?`<div class="tablebox"><table><thead><tr><th>單號</th><th>客戶</th><th>代工內容</th><th class="n">數量</th><th class="n">已完成</th><th class="n">已交貨</th><th>交期</th><th>負責人</th><th>狀態</th><th>待辦</th></tr></thead><tbody>
-  ${rows.map(j=>{const s=sums(j),st=status(j),t=openTodos(j).length,late=isOpen(j)&&j.due&&j.due<today()&&!['ship','bill'].includes(st);
-    return `<tr class="click" data-open="${esc(j.no)}"><td class="mono">${esc(j.no)}</td><td>${esc(j.cust)}</td><td>${esc(j.title)}</td><td class="n">${fmt(j.qty)} ${esc(j.unit||'')}</td><td class="n">${fmt(s.done)}</td><td class="n">${fmt(s.shipped)}</td><td ${late?'style="color:var(--bad)"':''}>${ymd(j.due)}</td><td>${esc(j.owner)}</td><td><span class="pill ${ST_PILL[st]}">${statusText(j)}</span></td><td>${t?`<span class="pill warn">${t}</span>`:''}</td></tr>`}).join('')}
-  </tbody></table></div>`:`<p class="empty">${all.length?'沒有符合的代工單。':'還沒有代工單，按上方「＋ 新增代工單」開始。'}</p>`}</section>`;
+const custSel=(name,val,all)=>`<select name="${name}" ${all?'':'required'}>${all?'<option value="">全部客戶</option>':'<option value="">請選擇</option>'}${pcusts().map(c=>`<option ${c===val?'selected':''}>${esc(c)}</option>`).join('')}</select>`;
+const prodOpts=(c,val)=>`<option value="">請選擇代工商品</option>`+prods(c).map(p=>`<option value="${p.id}" ${p.id===val?'selected':''}>${c?'':esc(p.cust)+'・'}${esc(p.name)}</option>`).join('');
+
+/* 對方料庫存 */
+function stockPage(){
+  const S=stock(),c=view.cust;
+  const mats=S.mats.filter(o=>!c||o.cust===c),fin=S.fin.filter(f=>!c||f.cust===c);
+  const noProd=!P.size;
+  return `<div><h2>對方料庫存</h2><p class="lead">客戶交給我們、現在還在我們這裡的料。原料＝收料 − 生產用掉 − 殘次 − 歸還；廢料是生產產生、還沒還給客戶的殘次料。</p></div>
+  ${noProd?`<section class="panel"><p>還沒有代工商品。先到「代工商品設定」新增，例如：金萱軟糖，每罐原料 75 g、瓶罐 1 個。</p><div><button class="btn primary" type="button" data-tab="prod">去設定代工商品</button></div></section>`:''}
+  <section class="panel"><div class="row between"><label class="f" style="max-width:240px">客戶${custSel('fcust',c,true)}</label><button class="btn" type="button" data-printstock>列印庫存表</button></div>
+  <p class="sub">原料與包材</p>
+  ${mats.length?`<div class="tablebox"><table><thead><tr><th>客戶</th><th>料名</th><th class="n">收到</th><th class="n">生產用掉</th><th class="n">殘次</th><th class="n">已歸還原料</th><th class="n">盤點調整</th><th class="n">原料庫存</th><th class="n">廢料在我們這</th></tr></thead><tbody>
+  ${mats.map(o=>`<tr><td>${esc(o.cust)}</td><td>${esc(o.mat)}${o.bad?`<br><small style="color:var(--bad)">${o.bad} 筆單位無法換算</small>`:''}</td><td class="n">${fq(o.in,o.unit)}</td><td class="n">${fq(o.used,o.unit)}</td><td class="n">${fq(o.scrap,o.unit)}</td><td class="n">${fq(o.retRaw,o.unit)}</td><td class="n">${o.adj?fq(o.adj,o.unit):'—'}</td><td class="n" ${o.raw<0?'style="color:var(--bad)"':''}><b>${fq(o.raw,o.unit)}</b></td><td class="n">${fq(o.scrapLeft,o.unit)}</td></tr>`).join('')}
+  </tbody></table></div>`:'<p class="empty">還沒有收料紀錄。</p>'}
+  <p class="sub">成品（做好還沒交貨）</p>
+  ${fin.length?`<div class="tablebox"><table><thead><tr><th>客戶</th><th>代工商品</th><th class="n">已生產</th><th class="n">不良</th><th class="n">已交貨</th><th class="n">在我們這</th></tr></thead><tbody>
+  ${fin.map(f=>`<tr><td>${esc(f.cust)}</td><td>${esc(f.name)}</td><td class="n">${fmt(f.made)} ${esc(f.unit)}</td><td class="n">${fmt(f.bad)}</td><td class="n">${fmt(f.out)}</td><td class="n"><b>${fmt(f.left)} ${esc(f.unit)}</b></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">還沒有生產紀錄。</p>'}
+  </section>
+  ${mats.length?`<section class="panel"><p class="sub">盤點（實際秤重或點數）</p><p class="hint">帳上數字和實際不一樣時，填實際剩多少，差額記成盤點調整（通常是製程損耗）。</p>
+  <form class="addrow" id="ajForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;align-items:end">
+   <label class="f">料<select name="k" required>${mats.map(o=>`<option value="${esc(o.cust+'\u0001'+o.mat)}">${esc(o.cust)}・${esc(o.mat)}</option>`).join('')}</select></label>
+   <label class="f">實際剩多少<input name="qty" type="number" min="0" step="any" inputmode="decimal" required></label>
+   <label class="f">單位<input name="unit" list="dlUnit" placeholder="同庫存單位"></label>
+   <label class="f">日期<input name="date" type="date" value="${today()}"></label>
+   <button class="btn primary" type="submit">記錄盤點</button></form>
+   ${docs('AJ').filter(d=>!c||d.cust===c).length?`<div class="tablebox"><table><thead><tr><th>日期</th><th>客戶</th><th>料</th><th class="n">實際</th><th class="n">調整</th><th>記錄</th><th></th></tr></thead><tbody>${docs('AJ').filter(d=>!c||d.cust===c).map(d=>`<tr><td>${ymd(d.date)}</td><td>${esc(d.cust)}</td><td>${esc(d.mat)}</td><td class="n">${fq(d.actual,d.unit)}</td><td class="n">${fq(d.delta,d.unit)}</td><td>${esc(d.by)}</td><td><button class="btn small" type="button" data-deldoc="${esc(d.no)}">✕</button></td></tr>`).join('')}</tbody></table></div>`:''}
+  </section>`:''}`;
 }
-function todoView(){
-  const list=[];JOBS.forEach(j=>{if(j.cancel)return;openTodos(j).forEach(c=>list.push({j,c}))});
-  list.sort((a,b)=>(a.c.due||'9')<(b.c.due||'9')?-1:1);
-  return `<div><h2>待辦／待回覆</h2><p class="lead">溝通紀錄裡勾了「要追蹤」還沒完成的事。完成後在代工單裡按「完成」。</p></div>
-  <section class="panel">${list.length?list.map(({j,c})=>commCard(j,c,true)).join(''):'<p class="empty">目前沒有待辦。</p>'}</section>`;
+
+/* 代工商品設定 */
+function prodPage(){
+  const e=view.form==='prod'?(view.edit?P.get(view.edit):{cust:view.copyCust||'',unit:'罐',bom:[]}):null;
+  const list=prods();
+  return `<div class="row between"><div><h2>代工商品設定</h2><p class="lead">像 BOM：每個代工商品做 1 件要用哪些客戶的料、各多少。收料單選商品會自動帶出這些料，生產單照這裡扣料。</p></div>
+  ${e?'':'<button class="btn primary" type="button" data-newprod>＋ 新增代工商品</button>'}</div>
+  ${e?`<form class="panel" id="prodForm">
+    <p class="sub">${view.edit?'修改代工商品':'新增代工商品'}</p>
+    <div class="grid-f"><label class="f">客戶<input name="cust" list="dlCust" value="${esc(e.cust)}" required></label>
+     <label class="f">代工商品名稱<input name="name" value="${esc(e.name||'')}" placeholder="例如：金萱軟糖" required></label>
+     <label class="f">成品單位<input name="unit" value="${esc(e.unit||'罐')}"></label>
+     <label class="f">代工單價（元／件）<input name="price" type="number" min="0" step="any" inputmode="decimal" value="${e.price??''}"></label></div>
+    <div class="grid-f"><label class="f">每件標準重量（g）<input name="wStd" type="number" min="0" step="any" inputmode="decimal" value="${e.wStd??''}"></label>
+     <label class="f">容許下限（g）<input name="wMin" type="number" min="0" step="any" inputmode="decimal" value="${e.wMin??''}"></label>
+     <label class="f">容許上限（g）<input name="wMax" type="number" min="0" step="any" inputmode="decimal" value="${e.wMax??''}"></label></div>
+    <div><p class="sub">每件用料（做 1 件成品用多少）</p><p class="hint">同一位客戶的料名一樣就算同一種料（例如三種糖共用「瓶罐」）；不共用就取不同名字（例如「金萱原料」）。重量用 g。</p></div>
+    <div class="lines" id="bomRows">${[...(e.bom&&e.bom.length?e.bom:[{mat:'',per:'',unit:'g'},{mat:'',per:1,unit:'個'}])].map(bomRow).join('')}</div>
+    <div><button type="button" class="btn small" data-addrow="bom">＋ 再加一種料</button></div>
+    <label class="f">加工規格與注意事項<textarea name="spec" rows="3">${esc(e.spec||'')}</textarea></label>
+    <p class="err" id="formErr"></p>
+    <div class="row"><button class="btn primary" type="submit">儲存</button><button class="btn" type="button" data-closeform>取消</button></div>
+  </form>`:''}
+  <section class="panel">${list.length?`<div class="tablebox"><table><thead><tr><th>客戶</th><th>代工商品</th><th>每件用料</th><th>重量標準</th><th class="n">單價</th><th></th></tr></thead><tbody>
+  ${list.map(p=>`<tr><td>${esc(p.cust)}</td><td>${esc(p.name)}</td><td>${(p.bom||[]).map(b=>`${esc(b.mat)} ${fmt(b.per)} ${esc(b.unit)}`).join('、')}</td><td>${num(p.wStd)?`${fmt(p.wStd)} g（${fmt(p.wMin)}～${fmt(p.wMax)}）`:'—'}</td><td class="n">${p.price!==''&&p.price!=null?money(p.price):'—'}</td>
+   <td><div class="row" style="flex-wrap:nowrap"><button class="btn small" type="button" data-editprod="${p.id}">修改</button><button class="btn small" type="button" data-copyprod="${p.id}">複製</button><button class="btn small" type="button" data-delprod="${p.id}">刪除</button></div></td></tr>`).join('')}
+  </tbody></table></div>`:'<p class="empty">還沒有代工商品。</p>'}</section>`;
 }
-function commCard(j,c,showJob){
-  return `<div class="comm ${c.todo?(c.done?'done':'todo'):''}"><div class="h"><b>${ymd(c.date)}</b><span>${esc(c.way)}</span>${c.who?`<span>對方：${esc(c.who)}</span>`:''}<span>記錄：${esc(c.by||'')}</span>
-  ${showJob?`<button type="button" class="link" data-open="${esc(j.no)}">${esc(j.no)}　${esc(j.cust)}・${esc(j.title)}</button>`:''}</div>
-  <div class="c">${esc(c.text)}</div>
-  ${c.todo?`<div class="t">要追蹤：${esc(c.todo)}${c.due?`（${ymd(c.due)} 前）`:''}${c.done?`　✓ ${ymd(c.doneAt)} 完成`:''}</div>`:''}
-  <div class="row">${c.todo&&!c.done?`<button type="button" class="btn small" data-commdone="${esc(j.no)}|${c.id}">完成</button>`:''}${showJob?'':`<button type="button" class="btn small" data-del="comms|${c.id}">刪除</button>`}</div></div>`;
+function bomRow(b){return `<div class="fl bom rowx"><label class="f">料名<input class="bm" list="dlMat" value="${esc(b.mat||'')}" placeholder="例如：金萱原料、瓶罐"></label><label class="f">每件用量<input class="bp" type="number" min="0" step="any" inputmode="decimal" value="${b.per??''}"></label><label class="f">單位<input class="bu" list="dlUnit" value="${esc(b.unit||'')}"></label><button type="button" class="btn small" data-rmrow aria-label="移除">✕</button></div>`}
+
+/* 單據頁：列表＋新增表單 */
+function docPage(k){
+  const K=KINDS[k],list=docs(k),f=view.form===k;
+  const hint={RC:'客戶送料來時開。選代工商品會自動帶出它的料，填實際收到多少。',MO:'每做完一批開一張。照代工商品設定的每件用料扣原料，殘次料另外記。',DL:'客戶來拿貨時開。可以同時記歸還的廢料和未用完的原料。',BL:'選客戶後，勾要請款的交貨數量（可以只請一部分）。'}[k];
+  return `<div class="row between"><div><h2>${K.name}</h2><p class="lead">${hint}</p></div>${f?'':`<button class="btn primary" type="button" data-newdoc="${k}" ${P.size?'':'disabled'}>＋ 新增${K.name}</button>`}</div>
+  ${!P.size?'<p class="hint">請先到「代工商品設定」新增代工商品。</p>':''}
+  ${f?`<form class="panel" id="docForm" data-kind="${k}">${docForm(k,view.edit?D.get(view.edit):null)}<p class="err" id="formErr"></p><div class="row"><button class="btn primary" type="submit">儲存</button><button class="btn" type="button" data-closeform>取消</button></div></form>`:''}
+  <section class="panel">${list.length?`<div class="tablebox"><table><thead><tr><th>單號</th><th>日期</th><th>客戶</th><th>內容</th>${k==='BL'?'<th class="n">金額</th><th>收款</th>':''}<th></th></tr></thead><tbody>
+  ${list.map(d=>`<tr><td class="mono">${esc(d.no)}</td><td>${ymd(d.date)}</td><td>${esc(d.cust)}</td><td class="wrap">${summary(d)}</td>${k==='BL'?`<td class="n">${money(blTotal(d))}</td><td>${d.paid?`<span class="pill ok">已收 ${ymd(d.paidDate)}</span>`:`<button class="btn small" type="button" data-paid="${esc(d.no)}">標記已收款</button>`}</td>`:''}
+   <td><div class="row" style="flex-wrap:nowrap"><button class="btn small" type="button" data-print="${esc(d.no)}">列印</button><button class="btn small" type="button" data-editdoc="${esc(d.no)}">修改</button><button class="btn small" type="button" data-deldoc="${esc(d.no)}">刪除</button></div></td></tr>`).join('')}
+  </tbody></table></div>`:`<p class="empty">還沒有${K.name}。</p>`}</section>`;
 }
-function jobForm(j,copy){
-  const e=j||copy||{date:today(),unitType:'piece',owner:''};
-  return `<div><h2>${j?'修改代工單 '+esc(j.no):'新增代工單'}</h2><p class="lead">先填客戶要做什麼、做多少、怎麼算錢、什麼時候要。之後的收料、加工、交貨在代工單裡記。</p></div>
-  <form class="panel" id="jobForm">
-  <div class="grid-f">
-    <label class="f">接單日期<input name="date" type="date" value="${esc(e.date)}" required></label>
-    <label class="f">客戶<input name="cust" list="dlCust" value="${esc(e.cust||'')}" required></label>
-    <label class="f">客戶聯絡人<input name="contact" value="${esc(e.contact||'')}"></label>
-    <label class="f">電話／LINE<input name="phone" value="${esc(e.phone||'')}"></label>
-  </div>
-  <div class="grid-f">
-    <label class="f">代工內容（品名）<input name="title" value="${esc(e.title||'')}" placeholder="例如：禮盒包裝、貼標、分裝" required></label>
-    <label class="f">數量<input name="qty" type="number" min="0" step="any" inputmode="decimal" value="${e.qty??''}"></label>
-    <label class="f">單位<input name="unit" value="${esc(e.unit||'盒')}"></label>
-    <label class="f">交期<input name="due" type="date" value="${esc(e.due||'')}"></label>
-  </div>
-  <div class="grid-f">
-    <label class="f">計價方式<select name="unitType"><option value="piece" ${e.unitType!=='hour'?'selected':''}>按件（交貨數量 × 單價）</option><option value="hour" ${e.unitType==='hour'?'selected':''}>按時（加工工時 × 時薪）</option></select></label>
-    <label class="f">單價／時薪（元）<input name="price" type="number" min="0" step="any" inputmode="decimal" value="${e.price??''}"></label>
-    <label class="f">其他費用（元，如包材、運費）<input name="extra" type="number" step="any" inputmode="decimal" value="${e.extra??''}"></label>
-    <label class="f">本會負責人<input name="owner" list="dlPeople" value="${esc(e.owner||'')}"></label>
-  </div>
-  <div class="grid-f">
-    <label class="f">每件標準重量（g）<input name="wStd" type="number" min="0" step="any" inputmode="decimal" value="${e.wStd??''}"></label>
-    <label class="f">容許下限（g）<input name="wMin" type="number" min="0" step="any" inputmode="decimal" value="${e.wMin??''}"></label>
-    <label class="f">容許上限（g）<input name="wMax" type="number" min="0" step="any" inputmode="decimal" value="${e.wMax??''}"></label>
-  </div>
-  <div><p class="sub">每件用料（做 1 ${esc(e.unit||'件')} 成品要用多少料）</p><p class="hint">例如：主料 100 g、罐子 1 個、標籤 1 張。系統會用「成品數 × 每件用量」算出用掉多少料，自動對帳。重量可填 g、公斤、台斤。</p></div>
-  <div class="lines" id="bomRows">${[...(e.bom||[{name:'',per:'',unit:'g'},{name:'',per:'',unit:'個'}]),{name:'',per:'',unit:''}].map(bomRow).join('')}</div>
-  <div><button type="button" class="btn small" data-addbom>＋ 再加一種料</button></div>
-  <label class="f">加工規格與要求（怎麼做、包裝方式、品質標準、注意事項）<textarea name="spec" rows="5">${esc(e.spec||'')}</textarea></label>
-  <label class="f">備註<input name="note" value="${esc(e.note||'')}"></label>
-  <p class="err" id="formErr"></p>
-  <div class="row"><button class="btn primary" type="submit">${j?'儲存修改':'建立代工單'}</button><button class="btn" type="button" data-cancelform>取消</button></div>
-  </form>`;
-}
-function bomRow(b){return `<div class="line bomr"><label class="f">料名<input class="bn" list="dlMat" value="${esc(b.name||'')}" placeholder="例如：主料、罐子"></label><label class="f">每件用量<input class="bp" type="number" min="0" step="any" inputmode="decimal" value="${b.per??''}"></label><label class="f">單位<input class="bu" list="dlUnit" value="${esc(b.unit||'')}"></label><button type="button" class="btn small" data-rmbom aria-label="移除這一列">✕</button></div>`}
-function jobView(j){
-  const s=sums(j),st=status(j),bal=matBal(j);
-  const idx=STEPS.findIndex(x=>x[0]===st);
-  const b=j.bill||{};
-  const sec=(title,inner)=>`<section class="panel"><p class="sub">${title}</p>${inner}</section>`;
-  const tbl=(head,rows,key)=>rows.length?`<div class="tablebox"><table><thead><tr>${head.map(h=>`<th${h[1]?' class="n"':''}>${h[0]}</th>`).join('')}<th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="empty">還沒有紀錄。</p>';
-  const del=(k,id)=>`<td><button type="button" class="btn small" data-del="${k}|${id}" aria-label="刪除">✕</button></td>`;
-  return `<div class="row between"><div><button type="button" class="link" data-tab="list">← 回代工單列表</button><h2 style="margin-top:6px">${esc(j.no)}　${esc(j.cust)}・${esc(j.title)}</h2></div>
-  <div class="row"><span class="pill ${ST_PILL[st]}">${statusText(j)}</span><button class="btn" type="button" data-copy>複製成新品項</button><button class="btn" type="button" data-edit>修改基本資料</button></div></div>
-  ${j.cancel?'':`<ol class="steps">${STEPS.map(([k,n],i)=>`<li class="${i<idx?'done':i===idx?'cur':''}"><b>${n}</b>${stepInfo(j,k,s)}</li>`).join('')}</ol>`}
-  <div class="pinfo">
-    <div><span>接單</span>${ymd(j.date)}</div><div><span>交期</span>${ymd(j.due)||'—'}</div><div><span>負責人</span>${esc(j.owner)||'—'}</div>
-    <div><span>聯絡人</span>${esc(j.contact)||'—'}　${esc(j.phone)}</div>
-    <div><span>數量</span>${fmt(j.qty)} ${esc(j.unit||'')}</div>
-    <div><span>計價</span>${j.unitType==='hour'?'按時 '+money(j.price)+'／小時':'按件 '+money(j.price)+'／'+esc(j.unit||'件')}${num(j.extra)?'＋其他 '+money(j.extra):''}</div>
-${num(j.wStd)||num(j.wMin)||num(j.wMax)?`<div><span>重量標準</span>${fmt(j.wStd)} g（容許 ${fmt(j.wMin)}～${fmt(j.wMax)} g）</div>`:''}
-    ${(j.bom||[]).length?`<div class="full"><span>每件用料</span>${j.bom.map(b=>`${esc(b.name)} ${fmt(b.per)} ${esc(b.unit)}`).join('、')}</div>`:''}
-    <div class="full"><span>加工規格</span><span style="white-space:pre-wrap;color:var(--fg);font-size:14px">${esc(j.spec)||'—'}</span></div>
-    ${j.note?`<div class="full"><span>備註</span>${esc(j.note)}</div>`:''}
-  </div>
-  <section class="panel"><p class="sub">列印 A4</p><div class="row">
-    <button class="btn" type="button" data-print="order">代工確認單</button><button class="btn" type="button" data-print="mat">收料單</button>
-    <button class="btn" type="button" data-print="ship">交貨單</button><button class="btn" type="button" data-print="bill">請款單</button>
-    <button class="btn" type="button" data-print="recon">物料對帳表</button><button class="btn" type="button" data-print="comm">溝通紀錄表</button></div></section>
-  ${sec('溝通紀錄　<span class="hint">每次電話、LINE、當面討論都記一筆；要等對方回覆或要我們處理的事寫在「要追蹤」</span>',`
-    <form class="addrow" data-add="comms">
-      <label class="f">日期<input name="date" type="date" value="${today()}" required></label>
-      <label class="f">方式<select name="way">${['電話','LINE','當面','Email','其他'].map(x=>`<option>${x}</option>`).join('')}</select></label>
-      <label class="f">對方是誰<input name="who" value="${esc(j.contact||'')}"></label>
-      <label class="f wide">內容（談了什麼、決定了什麼）<textarea name="text" rows="2" required></textarea></label>
-      <label class="f wide">要追蹤（選填）<input name="todo" placeholder="例如：等客戶確認包裝樣品"></label>
-      <label class="f">追蹤期限<input name="due" type="date"></label>
-      <button class="btn primary" type="submit">記下來</button>
-    </form>
-    ${(j.comms||[]).slice().sort((a,b)=>(b.date+b.at)>(a.date+a.at)?1:-1).map(c=>commCard(j,c,false)).join('')||'<p class="empty">還沒有溝通紀錄。</p>'}`)}
-  ${sec('收料　<span class="hint">客戶送來的料；做完退還剩料選「退還客戶」</span>',`
-    <form class="addrow" data-add="mats">
-      <label class="f">日期<input name="date" type="date" value="${today()}" required></label>
-      <label class="f">收／退<select name="dir"><option value="in">客戶送來</option><option value="out">退還客戶</option></select></label>
-      <label class="f wide">料名<input name="name" list="dlMat" required></label>
-      <label class="f">數量<input name="qty" type="number" step="any" inputmode="decimal" required></label>
-      <label class="f">單位<input name="unit" list="dlUnit" placeholder="同料表"></label>
-      <label class="f">點收人<input name="people" list="dlPeople"></label>
-      <label class="f wide">備註（短少、破損等）<input name="note"></label>
-      <button class="btn primary" type="submit">加入</button>
-    </form>
-    ${tbl([['日期'],['收／退'],['料名'],['數量',1],['點收人'],['備註']],(j.mats||[]).map(r=>`<tr><td>${ymd(r.date)}</td><td>${r.dir==='out'?'退還客戶':'客戶送來'}</td><td>${esc(r.name)}</td><td class="n">${fmt(r.qty)} ${esc(r.unit||unitOf(j,r.name))}</td><td>${esc(r.people)}</td><td>${esc(r.note)}</td>${del('mats',r.id)}</tr>`))}
-`)}
-  ${sec(`加工紀錄　<span class="hint">累計完成 ${fmt(s.done)}${num(j.qty)?' / '+fmt(j.qty):''} ${esc(j.unit||'')}，不良 ${fmt(s.loss)}，工時 ${fmt(s.hours)} 小時</span>`,`
-    <form class="addrow" data-add="work">
-      <label class="f">日期<input name="date" type="date" value="${today()}" required></label>
-      <label class="f">完成數量<input name="qty" type="number" step="any" inputmode="decimal"></label>
-      <label class="f">成品不良（件）<input name="loss" type="number" step="any" inputmode="decimal"></label>
-      ${(j.bom||[]).map((b,i)=>`<label class="f">殘次／破損：${esc(b.name)}<span style="display:flex;gap:4px"><input name="sc_${i}" type="number" step="any" inputmode="decimal">${isW(b.unit)?`<select name="su_${i}" style="width:auto">${['公斤','台斤','g'].map(u=>`<option>${u}</option>`).join('')}</select>`:`<span style="align-self:center">${esc(b.unit)}</span>`}</span></label>`).join('')}
-      <label class="f">工時（小時）<input name="hours" type="number" step="any" inputmode="decimal"></label>
-      <label class="f">作業人員<input name="people" list="dlPeople"></label>
-      <label class="f wide">備註<input name="note"></label>
-      <button class="btn primary" type="submit">加入</button>
-    </form>
-    ${tbl([['日期'],['完成',1],['不良',1],['殘次／破損'],['工時',1],['作業人員'],['備註']],(j.work||[]).map(r=>`<tr><td>${ymd(r.date)}</td><td class="n">${fmt(r.qty)}</td><td class="n">${fmt(r.loss)}</td><td>${(r.scrap||[]).map(x=>esc(x.name)+' '+fmt(x.qty)+' '+esc(x.unit)).join('、')}</td><td class="n">${fmt(r.hours)}</td><td>${esc(r.people)}</td><td>${esc(r.note)}</td>${del('work',r.id)}</tr>`))}`)}
-  ${reconPanel(j)}
-  ${sec(`交貨　<span class="hint">累計交貨 ${fmt(s.shipped)}${num(j.qty)?' / '+fmt(j.qty):''} ${esc(j.unit||'')}</span>`,`
-    <form class="addrow" data-add="ship">
-      <label class="f">日期<input name="date" type="date" value="${today()}" required></label>
-      <label class="f">交貨數量<input name="qty" type="number" step="any" inputmode="decimal" value="${Math.max(0,s.done-s.shipped)||''}" required></label>
-      <label class="f">交貨人<input name="people" list="dlPeople"></label>
-      <label class="f">客戶簽收人<input name="recv"></label>
-      <label class="f wide">備註<input name="note"></label>
-      <button class="btn primary" type="submit">加入</button>
-    </form>
-    ${tbl([['日期'],['數量',1],['交貨人'],['客戶簽收'],['備註']],(j.ship||[]).map(r=>`<tr><td>${ymd(r.date)}</td><td class="n">${fmt(r.qty)} ${esc(j.unit||'')}</td><td>${esc(r.people)}</td><td>${esc(r.recv)}</td><td>${esc(r.note)}</td>${del('ship',r.id)}</tr>`))}`)}
-  ${sec('請款與收款',`
-    <p class="hint">依目前紀錄試算：${j.unitType==='hour'?`工時 ${fmt(s.hours)} 小時 × ${money(j.price)}`:`交貨 ${fmt(s.shipped)} × ${money(j.price)}`}${num(j.extra)?' ＋ 其他 '+money(j.extra):''} ＝ <b>${money(s.calc)}</b></p>
-    <form class="addrow" id="billForm">
-      <label class="f">請款日期<input name="date" type="date" value="${esc(b.date||'')}"></label>
-      <label class="f">請款金額<input name="amount" type="number" step="any" inputmode="decimal" value="${b.amount??''}" placeholder="${Math.round(s.calc)}"></label>
-      <label class="f">發票／收據號碼<input name="inv" value="${esc(b.inv||'')}"></label>
-      <label class="f">收款日期<input name="paidDate" type="date" value="${esc(b.paidDate||'')}"></label>
-      <label class="f" style="flex-direction:row;align-items:center;gap:6px;font-size:14px;color:var(--fg)"><input type="checkbox" name="paid" style="width:auto" ${b.paid?'checked':''}>已收款</label>
-      <button class="btn primary" type="submit">儲存</button>
-    </form>`)}
-  <section class="panel"><div class="row">${j.cancel?`<button class="btn" type="button" data-cancel="0">恢復這張代工單</button>`:`<button class="btn" type="button" data-cancel="1">取消這張代工單</button>`}
-  ${isAdmin()?`<button class="btn danger" type="button" data-deljob>刪除整張代工單</button>`:''}</div>
-  <p class="hint">最後修改：${esc(j.upd||'')}　${esc(j.updBy||'')}</p></section>`;
-}
-function unitOf(j,name){const b=(j.bom||[]).find(b=>b.name===name);return b?b.unit:''}
-// 平均每件實際用料是否在重量容許值內（只看重量單位的料）
-function avgTxt(j,o){if(o.avg==null)return '—';const t=fmt(o.avg)+' '+esc(o.unit);if(!isW(o.unit)||!(num(j.wMin)||num(j.wMax)))return t;
-  const g=o.avg*WT[o.unit],lo=num(j.wMin),hi=num(j.wMax);const bad=(lo&&g<lo)||(hi&&g>hi);
-  return bad?`<b style="color:var(--bad)">${t}</b><br><small style="color:var(--bad)">超出容許 ${fmt(lo)}～${fmt(hi)} g</small>`:t}
-function reconTable(j,forPaper){const R=recon(j);if(!R.length)return '';const F=forPaper?fqp:fq;
-  return `<table${forPaper?' style="font-size:.85em"':''}><thead><tr><th>料名</th><th class="n">每件用量</th><th class="n">收到</th><th class="n">成品用掉</th><th class="n">殘次／破損</th><th class="n">已退還</th><th class="n">應剩</th><th class="n">實際剩餘</th><th class="n">損耗</th><th class="n">平均每件實用</th></tr></thead><tbody>
-  ${R.map(o=>`<tr><td>${esc(o.name)}${o.bad?`<br><small style="color:var(--bad)">${o.bad} 筆單位無法換算</small>`:''}</td><td class="n">${o.per==null?'—':fmt(o.per)+' '+esc(o.unit)}</td><td class="n">${F(o.in,o.unit)}</td><td class="n">${o.per==null?'—':F(o.used,o.unit)}</td><td class="n">${F(o.scrap,o.unit)}</td><td class="n">${F(o.out,o.unit)}</td><td class="n" ${o.left<0?'style="color:var(--bad)"':''}>${F(o.left,o.unit)}</td><td class="n">${o.act==null?'未實秤':F(o.act,o.unit)+(o.cdate?`<br><small>${ymd(o.cdate)}</small>`:'')}</td><td class="n" ${o.loss<0?'style="color:var(--bad)"':''}>${o.loss==null?'—':F(o.loss,o.unit)}</td><td class="n">${avgTxt(j,o)}</td></tr>`).join('')}</tbody></table>`}
-function reconPanel(j){const t=reconTable(j,false);
-  return `<section class="panel"><p class="sub">物料對帳　<span class="hint">收到 − 成品用掉（成品數 × 每件用量）− 殘次／破損 − 已退還 ＝ 應剩。剩料點清退還後，「應剩」剩下的就是製程損耗；出現負數表示料不夠或數字有誤。</span></p>
-  ${t?`<div class="tablebox">${t}</div>
-  <form class="addrow" id="countForm"><label class="f">實秤剩餘：料名<select name="name">${recon(j).map(o=>`<option>${esc(o.name)}</option>`).join('')}</select></label>
-    <label class="f">剩多少（用完填 0）<span style="display:flex;gap:4px"><input name="qty" type="number" min="0" step="any" inputmode="decimal" required><input name="unit" list="dlUnit" placeholder="同料表" style="width:6em"></span></label>
-    <label class="f">清點日期<input name="date" type="date" value="${today()}"></label><button class="btn primary" type="submit">記錄</button></form>
-  <p class="hint">「應剩」是照成品數推算的；實際秤一下剩餘原料填在上面，就會算出損耗和平均每件實際用了多少料（對照重量容許值）。新收料後再秤一次會覆蓋舊的。</p>`:'<p class="empty">在「修改基本資料」設定每件用料，並記收料後，這裡會自動對帳。</p>'}</section>`}
-function stepInfo(j,k,s){
-  if(k==='new')return ymd(j.date);
-  if(k==='mat'){const n=(j.mats||[]).filter(r=>r.dir!=='out').length;return n?n+' 筆':''}
-  if(k==='work')return s.done?fmt(s.done)+(num(j.qty)?' / '+fmt(j.qty):''):'';
-  if(k==='ship')return s.shipped?fmt(s.shipped)+(num(j.qty)?' / '+fmt(j.qty):''):'';
-  if(k==='bill')return j.bill&&j.bill.date?money(j.bill.amount):'';
-  if(k==='paid')return j.bill&&j.bill.paid?ymd(j.bill.paidDate):'';
+function summary(d){
+  if(d.kind==='RC')return (d.lines||[]).map(l=>`${esc(l.mat)} ${fmt(l.qty)} ${esc(l.unit)}`).join('、');
+  if(d.kind==='MO')return `${esc(pname(d.prod))} ${fmt(d.qty)}${d.bad?'（不良 '+fmt(d.bad)+'）':''}${(d.scrap||[]).length?'；殘次 '+d.scrap.map(x=>`${esc(x.mat)} ${fmt(x.qty)} ${esc(x.unit)}`).join('、'):''}`;
+  if(d.kind==='DL')return (d.lines||[]).map(l=>`${esc(pname(l.prod))} ${fmt(l.qty)}`).join('、')+((d.rets||[]).length?'；歸還 '+d.rets.map(r=>`${r.type==='scrap'?'廢料':'原料'} ${esc(r.mat)} ${fmt(r.qty)} ${esc(r.unit)}`).join('、'):'');
+  if(d.kind==='BL')return (d.lines||[]).map(l=>`${esc(pname(l.prod))} ${fmt(l.qty)}`).join('、');
   return '';
 }
-const isAdmin=()=>me.toLowerCase()===OWNER||me==='測試帳號';
+function docForm(k,d){
+  const e=d||{date:today(),cust:view.cust||pcusts()[0]||''};
+  const head=`<div class="grid-f"><label class="f">日期<input name="date" type="date" value="${esc(e.date)}" required></label>${k==='MO'?'':`<label class="f">客戶${custSel('cust',e.cust)}</label>`}`;
+  if(k==='RC')return head+`<label class="f">送料人<input name="sender" value="${esc(e.sender||'')}"></label><label class="f">點收人<input name="people" list="dlPeople" value="${esc(e.people||'')}"></label></div>
+    <div class="box"><label class="f" style="max-width:320px">選代工商品（自動帶出它的料）<select id="rcProd">${prodOpts(e.cust)}</select></label>
+    <div class="lines" id="rcRows">${(e.lines||[]).map(rcRow).join('')}</div><div><button type="button" class="btn small" data-addrow="rc">＋ 其他料</button></div></div>
+    <label class="f">備註（短少、破損等）<input name="note" value="${esc(e.note||'')}"></label>`;
+  if(k==='MO')return head+`<label class="f">代工商品<select name="prod" required>${prodOpts('',e.prod)}</select></label>
+    <label class="f">完成數量<input name="qty" type="number" min="0" step="any" inputmode="decimal" value="${e.qty??''}" required></label>
+    <label class="f">不良品（件）<input name="bad" type="number" min="0" step="any" inputmode="decimal" value="${e.bad??''}"></label></div>
+    <div class="grid-f"><label class="f">工時（小時）<input name="hours" type="number" min="0" step="any" inputmode="decimal" value="${e.hours??''}"></label>
+    <label class="f">作業人員<input name="people" list="dlPeople" value="${esc(e.people||'')}"></label><label class="f">抽秤重量（g，選填，多個用空白分開）<input name="wts" value="${esc(e.wts||'')}"></label></div>
+    <div class="box" id="moBox"></div>
+    <label class="f">備註<input name="note" value="${esc(e.note||'')}"></label>`;
+  if(k==='DL')return head+`<label class="f">交貨人<input name="people" list="dlPeople" value="${esc(e.people||'')}"></label><label class="f">客戶簽收人<input name="recv" value="${esc(e.recv||'')}"></label></div>
+    <div class="box" id="dlBox"></div>
+    <label class="f">備註<input name="note" value="${esc(e.note||'')}"></label>`;
+  if(k==='BL')return head+`<label class="f">發票／收據號碼<input name="inv" value="${esc(e.inv||'')}"></label><label class="f">其他費用（元）<input name="extra" type="number" step="any" inputmode="decimal" value="${e.extra??''}"></label></div>
+    <div class="box" id="blBox"></div>
+    <label class="f">備註<input name="note" value="${esc(e.note||'')}"></label>`;
+}
+function rcRow(l){return `<div class="fl rc rowx"><label class="f">代工商品<span class="ro">${l.prod?esc(pname(l.prod)):'—'}</span><input type="hidden" class="lp" value="${esc(l.prod||'')}"></label><label class="f">料名<input class="lm" list="dlMat" value="${esc(l.mat||'')}" required></label><label class="f">收到數量<input class="lq" type="number" step="any" inputmode="decimal" value="${l.qty??''}" required></label><label class="f">單位<input class="lu" list="dlUnit" value="${esc(l.unit||'')}"></label><button type="button" class="btn small" data-rmrow aria-label="移除">✕</button></div>`}
+const wUnits=(u,sel)=>isW(u)?`<select class="su">${['公斤','台斤','g'].map(x=>`<option ${x===sel?'selected':''}>${x}</option>`).join('')}</select>`:`<input class="su" value="${esc(sel||u)}" readonly>`;
+
+// 表單裡會跟著選項變的部分
+function afterForm(){
+  const f=$('#docForm');if(!f)return;const k=f.dataset.kind,d=view.edit?D.get(view.edit):null;
+  if(k==='MO')moBox(d);if(k==='DL')dlBox(d);if(k==='BL')blBox(d);
+}
+function moBox(d){
+  const f=$('#docForm'),p=P.get(f.prod.value),box=$('#moBox');
+  if(!p){box.innerHTML='<p class="hint">選代工商品後，這裡會顯示要扣的料和殘次欄位。</p>';return}
+  const q=num(f.qty.value),old=d&&d.prod===p.id?d:null;
+  box.innerHTML=`<p class="sub">用料（照每件用量自動算，可改）與殘次</p>${(p.bom||[]).map((b,i)=>{const st=rawOf(p.cust,b.mat);const u0=old&&(old.use||[])[i];const sc=old&&(old.scrap||[]).find(x=>x.mat===b.mat);
+    return `<div class="fl sc rowx" data-mat="${esc(b.mat)}" data-unit="${esc(b.unit)}"><label class="f">${esc(b.mat)}<span class="ro">每件 ${fmt(b.per)} ${esc(b.unit)}・庫存 ${st?fq(st.raw+(old?num(u0&&u0.qty)+0:0),st.unit):'0'}</span></label>
+    <label class="f">用掉（${esc(b.unit)}）<input class="uq" type="number" step="any" inputmode="decimal" value="${u0&&f.dataset.touched!=='1'?u0.qty:(q*num(b.per)||'')}" data-auto="${u0?'0':'1'}"></label>
+    <label class="f">殘次${isW(b.unit)?'料':'／破損'}<input class="sq" type="number" min="0" step="any" inputmode="decimal" value="${sc?sc.qty:''}"></label><label class="f">單位${wUnits(b.unit,sc?sc.unit:(isW(b.unit)?'g':b.unit))}</label></div>`}).join('')}
+    ${num(p.wStd)?`<p class="hint">重量標準 ${fmt(p.wStd)} g（容許 ${fmt(p.wMin)}～${fmt(p.wMax)} g）</p>`:''}`;
+}
+function dlBox(d){
+  const f=$('#docForm'),c=f.cust.value,box=$('#dlBox');
+  if(!c){box.innerHTML='<p class="hint">選客戶後顯示可交貨的商品與可歸還的料。</p>';return}
+  const S=stock(),own=d&&d.cust===c?d:null;
+  const back=(m,t)=>own?(own.rets||[]).filter(r=>r.mat===m&&r.type===t).reduce((a,r)=>a+num(conv(r.qty,r.unit,matUnit(c,m))),0):0;
+  box.innerHTML=`<p class="sub">交貨成品</p>${prods(c).map(p=>{const fi=S.fin.find(x=>x.id===p.id);const ol=own&&(own.lines||[]).find(l=>l.prod===p.id);const left=(fi?fi.left:0)+(ol?num(ol.qty):0);
+    return `<div class="fl dl rowx" data-prod="${p.id}"><label class="f">${esc(p.name)}<span class="ro">做好未交 ${fmt(left)} ${esc(p.unit)}</span></label><label class="f">這次交貨（${esc(p.unit)}）<input class="dq" type="number" min="0" step="any" inputmode="decimal" value="${ol?ol.qty:''}"></label><span></span></div>`}).join('')}
+  <p class="sub">歸還給客戶的料</p>${matsOf(c).map(m=>{const o=S.mats.find(x=>x.cust===c&&x.mat===m)||{raw:0,scrapLeft:0,unit:matUnit(c,m)};const u=o.unit;
+    const rr=own&&(own.rets||[]).find(r=>r.mat===m&&r.type==='raw'),rs=own&&(own.rets||[]).find(r=>r.mat===m&&r.type==='scrap');
+    return `<div class="fl rt rowx" data-mat="${esc(m)}"><label class="f">${esc(m)}<span class="ro">原料 ${fq(o.raw+back(m,'raw'),u)}・廢料 ${fq(o.scrapLeft+back(m,'scrap'),u)}</span></label>
+    <label class="f">未用原料歸還<input class="rq" type="number" min="0" step="any" inputmode="decimal" value="${rr?rr.qty:''}"></label><label class="f">單位${wUnits(u,rr?rr.unit:(isW(u)?'公斤':u)).replace('class="su"','class="ru"')}</label>
+    <label class="f">廢料歸還（重量）<input class="sq" type="number" min="0" step="any" inputmode="decimal" value="${rs?rs.qty:''}" ${isW(u)?'':'placeholder="件數"'}></label><label class="f">單位${wUnits(u,rs?rs.unit:(isW(u)?'g':u))}</label><span></span></div>`}).join('')||'<p class="hint">這位客戶還沒有料。</p>'}`;
+}
+function blBox(d){
+  const f=$('#docForm'),c=f.cust.value,box=$('#blBox');
+  if(!c){box.innerHTML='<p class="hint">選客戶後列出還沒請款的交貨。</p>';return}
+  const own=d&&d.cust===c?d:null;
+  const rows=unbilled().filter(u=>u.cust===c).map(u=>{const ol=own&&(own.lines||[]).find(l=>l.dl===u.dl&&l.li===u.li);return {...u,rest:u.rest+(ol?num(ol.qty):0),ol}}).filter(u=>u.rest>0);
+  box.innerHTML=`<p class="sub">勾選要請款的交貨</p>${rows.length?`<div class="tablebox"><table><thead><tr><th></th><th>交貨日</th><th>交貨單</th><th>代工商品</th><th class="n">未請款</th><th class="n">這次請款</th><th class="n">單價</th><th class="n">小計</th></tr></thead><tbody>
+  ${rows.map(u=>{const p=P.get(u.prod);const on=own?!!u.ol:true;return `<tr class="blr ${on?'':'off'}" data-dl="${esc(u.dl)}" data-li="${u.li}" data-prod="${u.prod}"><td><input type="checkbox" class="chk bc" ${on?'checked':''}></td><td>${ymd(u.date)}</td><td class="mono">${esc(u.dl)}</td><td>${esc(pname(u.prod))}</td><td class="n">${fmt(u.rest)}</td>
+   <td class="n"><input class="bq" type="number" min="0" max="${u.rest}" step="any" inputmode="decimal" value="${u.ol?u.ol.qty:u.rest}" style="width:6em"></td><td class="n"><input class="bp" type="number" min="0" step="any" inputmode="decimal" value="${u.ol?u.ol.price:(p&&p.price!==''?p.price:'')}" style="width:6em"></td><td class="n bs"></td></tr>`}).join('')}
+  </tbody></table></div><p>合計：<b id="blSum"></b></p>`:'<p class="empty">這位客戶的交貨都請款過了。</p>'}`;
+  blCalc();
+}
+function blCalc(){let t=0;$$('.blr').forEach(r=>{const on=r.querySelector('.bc').checked;r.classList.toggle('off',!on);const v=num(r.querySelector('.bq').value)*num(r.querySelector('.bp').value);r.querySelector('.bs').textContent=on?money(v):'—';if(on)t+=v});
+  const f=$('#docForm');t+=num(f&&f.extra.value);const s=$('#blSum');if(s)s.textContent=money(t)}
 
 /* ---------- A4 列印 ---------- */
-function paper(title,j,meta,body,sign){
+function paper(title,d,meta,body,sign){
   return `<div class="paper"><div class="ph"><div><div class="co"><b>${COMPANY.name}</b></div><div class="co" style="font-size:.75em">${COMPANY.line}</div></div><h3>${title}</h3></div>
-  <div class="meta"><div><span>單號：</span>${esc(j.no)}</div><div><span>客戶：</span>${esc(j.cust)}</div>
-  <div><span>代工內容：</span>${esc(j.title)}</div><div><span>聯絡人：</span>${esc(j.contact)} ${esc(j.phone)}</div>${meta||''}</div>
+  <div class="meta">${d?`<div><span>單號：</span>${esc(d.no)}</div><div><span>日期：</span>${ymd(d.date)}</div>`:''}${meta||''}</div>
   ${body}<div class="grow"></div>
   <div class="sign" style="grid-template-columns:repeat(${sign.length},1fr)">${sign.map(x=>`<div>${x}</div>`).join('')}</div>
   <div class="foot">列印日期 ${ymd(today())}</div></div>`;
 }
-function sheet(kind,j){
-  const s=sums(j),u=esc(j.unit||''),b=j.bill||{};
-  if(kind==='order')return paper('代工確認單',j,`<div><span>接單日期：</span>${ymd(j.date)}</div><div><span>交期：</span>${ymd(j.due)}</div><div><span>本會負責人：</span>${esc(j.owner)}</div>${num(j.wStd)?`<div><span>重量標準：</span>${fmt(j.wStd)} g（容許 ${fmt(j.wMin)}～${fmt(j.wMax)} g）</div>`:''}${(j.bom||[]).length?`<div><span>每件用料：</span>${j.bom.map(b=>`${esc(b.name)} ${fmt(b.per)} ${esc(b.unit)}`).join('、')}</div>`:''}`,
-    `<table><thead><tr><th>代工內容</th><th class="n">數量</th><th>計價方式</th><th class="n">單價</th><th class="n">預估金額</th></tr></thead><tbody>
-    <tr><td>${esc(j.title)}</td><td class="n">${fmt(j.qty)} ${u}</td><td>${j.unitType==='hour'?'按工時':'按件'}</td><td class="n">${money(j.price)}${j.unitType==='hour'?'／時':''}</td><td class="n">${j.unitType==='hour'?'依實際工時':money(num(j.qty)*num(j.price))}</td></tr>
-    ${num(j.extra)?`<tr><td colspan="4">其他費用</td><td class="n">${money(j.extra)}</td></tr>`:''}</tbody></table>
-    <div><b>加工規格與要求</b><div class="spec">${esc(j.spec)}</div></div>${j.note?`<div><b>備註：</b>${esc(j.note)}</div>`:''}
-    <div style="font-size:.9em">客戶確認以上內容後簽名，本會依此加工。如有變更，以雙方溝通紀錄為準。</div>`,['客戶確認簽名','本會負責人','主管']);
-  if(kind==='mat'){const rows=j.mats||[],bal=matBal(j);
-    return paper('收料單',j,'',`<table><thead><tr><th>日期</th><th>收／退</th><th>料名</th><th class="n">數量</th><th>點收人</th><th>備註</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr><td>${ymd(r.date)}</td><td>${r.dir==='out'?'退還客戶':'客戶送來'}</td><td>${esc(r.name)}</td><td class="n">${fmt(r.qty)} ${esc(r.unit||unitOf(j,r.name))}</td><td>${esc(r.people)}</td><td class="wrap">${esc(r.note)}</td></tr>`).join('')||'<tr><td colspan="6">（無）</td></tr>'}</tbody></table>`,['送料人（客戶）','點收人','主管'])}
-  if(kind==='recon')return paper('物料對帳表',j,`<div><span>每件用料：</span>${(j.bom||[]).map(b=>`${esc(b.name)} ${fmt(b.per)} ${esc(b.unit)}`).join('、')}</div><div><span>成品完成：</span>${fmt(s.done)} ${u}（不良 ${fmt(s.loss)}）</div>${num(j.wStd)?`<div><span>重量標準：</span>${fmt(j.wStd)} g（容許 ${fmt(j.wMin)}～${fmt(j.wMax)} g）</div>`:''}`,
-    `${reconTable(j,true)||'<p>（尚未設定每件用料）</p>'}
-    <p style="font-size:.9em">算法：收到 − 成品用掉（成品數 × 每件用量）− 殘次／破損 − 已退還 ＝ 應剩；應剩 − 實際剩餘 ＝ 損耗；（收到 − 殘次 − 退還 − 實際剩餘）÷ 成品數 ＝ 平均每件實用。</p>
-    <table><thead><tr><th>日期</th><th class="n">完成</th><th>殘次／破損</th><th>作業人員</th></tr></thead><tbody>${(j.work||[]).map(r=>`<tr><td>${ymd(r.date)}</td><td class="n">${fmt(r.qty)}</td><td>${(r.scrap||[]).map(x=>esc(x.name)+' '+fmt(x.qty)+' '+esc(x.unit)).join('、')}</td><td>${esc(r.people)}</td></tr>`).join('')||'<tr><td colspan="4">（無）</td></tr>'}</tbody></table>`,['本會負責人','客戶確認','主管']);
-  if(kind==='ship')return paper('代工交貨單',j,`<div><span>訂單數量：</span>${fmt(j.qty)} ${u}</div><div><span>累計交貨：</span>${fmt(s.shipped)} ${u}</div>`,
-    `<table><thead><tr><th>交貨日期</th><th class="n">數量</th><th>交貨人</th><th>客戶簽收</th><th>備註</th></tr></thead><tbody>
-    ${(j.ship||[]).map(r=>`<tr><td>${ymd(r.date)}</td><td class="n">${fmt(r.qty)} ${u}</td><td>${esc(r.people)}</td><td>${esc(r.recv)}</td><td class="wrap">${esc(r.note)}</td></tr>`).join('')||'<tr><td colspan="5">（無）</td></tr>'}</tbody>
-    <tfoot><tr><td>合計</td><td class="n">${fmt(s.shipped)} ${u}</td><td colspan="3">加工損耗／不良：${fmt(s.loss)}</td></tr></tfoot></table>`,['交貨人','客戶簽收','主管']);
-  if(kind==='bill'){const amt=b.amount!=null&&b.amount!==''?num(b.amount):s.calc;
-    return paper('代工請款單',j,`<div><span>請款日期：</span>${ymd(b.date||today())}</div><div><span>發票／收據：</span>${esc(b.inv)}</div>`,
-    `<table><thead><tr><th>項目</th><th class="n">數量</th><th class="n">單價</th><th class="n">金額</th></tr></thead><tbody>
-    <tr><td>${esc(j.title)}（${j.unitType==='hour'?'加工工時':'交貨數量'}）</td><td class="n">${j.unitType==='hour'?fmt(s.hours)+' 小時':fmt(s.shipped)+' '+u}</td><td class="n">${money(j.price)}</td><td class="n">${money((j.unitType==='hour'?s.hours:s.shipped)*num(j.price))}</td></tr>
-    ${num(j.extra)?`<tr><td>其他費用</td><td></td><td></td><td class="n">${money(j.extra)}</td></tr>`:''}
-    ${Math.round(amt)!==Math.round(s.calc)?`<tr><td>調整</td><td></td><td></td><td class="n">${money(amt-s.calc)}</td></tr>`:''}</tbody>
-    <tfoot><tr><td colspan="3">請款金額合計</td><td class="n big">${money(amt)}</td></tr></tfoot></table>`,['製表','主管','客戶簽收'])}
-  if(kind==='comm'){const rows=(j.comms||[]).slice().sort((a,b)=>(a.date+a.at)>(b.date+b.at)?1:-1);
-    return paper('代工溝通紀錄表',j,`<div><span>本會負責人：</span>${esc(j.owner)}</div><div><span>交期：</span>${ymd(j.due)}</div>`,
-    `<table><thead><tr><th style="width:5.5em">日期</th><th style="width:4em">方式</th><th style="width:5em">對方</th><th>內容</th><th style="width:9em">要追蹤</th><th style="width:4.5em">記錄</th></tr></thead><tbody>
-    ${rows.map(c=>`<tr><td>${ymd(c.date)}</td><td>${esc(c.way)}</td><td>${esc(c.who)}</td><td class="wrap">${esc(c.text)}</td><td class="wrap">${esc(c.todo)}${c.todo?(c.done?'（已完成）':'（未完成）'):''}</td><td>${esc(c.by)}</td></tr>`).join('')||'<tr><td colspan="6">（無）</td></tr>'}</tbody></table>`,['本會負責人','客戶確認','主管'])}
+const T=(head,rows,empty)=>`<table><thead><tr>${head.map(h=>`<th${h[1]?' class="n"':''}>${h[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${head.length}">${empty||'（無）'}</td></tr>`}</tbody></table>`;
+function sheet(d){
+  const K=KINDS[d.kind],cu=`<div><span>客戶：</span>${esc(d.cust)}</div>`,note=d.note?`<div><b>備註：</b>${esc(d.note)}</div>`:'';
+  if(d.kind==='RC')return paper('代工收料單',d,cu+`<div><span>送料人：</span>${esc(d.sender)}</div><div><span>點收人：</span>${esc(d.people)}</div>`,
+    T([['代工商品'],['料名'],['數量',1]],(d.lines||[]).map(l=>`<tr><td>${l.prod?esc(pname(l.prod)):''}</td><td>${esc(l.mat)}</td><td class="n">${fq(l.qty,l.unit,1)}</td></tr>`))+note,K.sign);
+  if(d.kind==='MO'){const p=P.get(d.prod)||{};const w=String(d.wts||'').split(/[\s,，、]+/).filter(Boolean).map(num);
+    const ws=w.length?`<div><b>抽秤重量：</b>${w.map(x=>`<span ${p.wMin&&(x<num(p.wMin)||x>num(p.wMax))?'style="text-decoration:underline;font-weight:700"':''}>${fmt(x)} g</span>`).join('、')}（平均 ${fmt(w.reduce((a,b)=>a+b,0)/w.length)} g）</div>`:'';
+    return paper('代工生產單',d,`<div><span>客戶：</span>${esc(p.cust||'')}</div><div><span>代工商品：</span>${esc(pname(d.prod))}</div><div><span>完成數量：</span>${fmt(d.qty)} ${esc(p.unit||'')}${num(d.bad)?'（不良 '+fmt(d.bad)+'）':''}</div><div><span>作業人員：</span>${esc(d.people)}${num(d.hours)?'　工時 '+fmt(d.hours)+' 小時':''}</div>${num(p.wStd)?`<div><span>重量標準：</span>${fmt(p.wStd)} g（容許 ${fmt(p.wMin)}～${fmt(p.wMax)} g）</div>`:''}`,
+    T([['料名'],['每件用量',1],['用掉',1],['殘次',1]],(d.use||[]).map(u=>{const b=(p.bom||[]).find(b=>b.mat===u.mat)||{};const sc=(d.scrap||[]).find(x=>x.mat===u.mat);return `<tr><td>${esc(u.mat)}</td><td class="n">${fmt(b.per)} ${esc(b.unit||'')}</td><td class="n">${fq(u.qty,u.unit,1)}</td><td class="n">${sc?fq(sc.qty,sc.unit,1):'—'}</td></tr>`}))+ws+note,K.sign)}
+  if(d.kind==='DL')return paper('代工交貨單',d,cu+`<div><span>交貨人：</span>${esc(d.people)}</div><div><span>客戶簽收人：</span>${esc(d.recv)}</div>`,
+    `<div><b>交貨成品</b></div>`+T([['代工商品'],['數量',1]],(d.lines||[]).map(l=>{const p=P.get(l.prod)||{};return `<tr><td>${esc(pname(l.prod))}</td><td class="n">${fmt(l.qty)} ${esc(p.unit||'')}</td></tr>`}))+
+    `<div><b>歸還的料</b></div>`+T([['料名'],['未用原料',1],['廢料',1]],matsGroup(d.rets||[]).map(g=>`<tr><td>${esc(g.mat)}</td><td class="n">${g.raw?fq(g.raw.qty,g.raw.unit,1):'—'}</td><td class="n">${g.scrap?fq(g.scrap.qty,g.scrap.unit,1):'—'}</td></tr>`),'（這次沒有歸還）')+note,K.sign);
+  if(d.kind==='BL')return paper('代工請款單',d,cu+`<div><span>發票／收據：</span>${esc(d.inv)}</div>`,
+    `<table><thead><tr><th>交貨日</th><th>交貨單號</th><th>代工商品</th><th class="n">數量</th><th class="n">單價</th><th class="n">金額</th></tr></thead><tbody>
+    ${(d.lines||[]).map(l=>{const dl=D.get(l.dl);const p=P.get(l.prod)||{};return `<tr><td>${ymd(dl&&dl.date)}</td><td>${esc(l.dl)}</td><td>${esc(pname(l.prod))}</td><td class="n">${fmt(l.qty)} ${esc(p.unit||'')}</td><td class="n">${money(l.price)}</td><td class="n">${money(num(l.qty)*num(l.price))}</td></tr>`}).join('')}
+    ${num(d.extra)?`<tr><td colspan="5">其他費用</td><td class="n">${money(d.extra)}</td></tr>`:''}</tbody>
+    <tfoot><tr><td colspan="5">請款金額合計</td><td class="n big">${money(blTotal(d))}</td></tr></tfoot></table>`+note,K.sign);
 }
-function openSheet(kind,j){
-  const o=$('#overlay');
-  o.innerHTML=`<div class="sheetbar"><div class="row between"><b>預覽</b><div class="row"><button class="btn primary" type="button" onclick="window.print()">列印／存 PDF</button><button class="btn" type="button" data-closesheet>關閉</button></div></div></div>${sheet(kind,j)}`;
-  o.hidden=false;
-}
+function matsGroup(rets){const m=new Map();rets.forEach(r=>{if(!m.has(r.mat))m.set(r.mat,{mat:r.mat});m.get(r.mat)[r.type]=r});return [...m.values()]}
+function stockSheet(){const S=stock(),c=view.cust;const mats=S.mats.filter(o=>!c||o.cust===c),fin=S.fin.filter(f=>!c||f.cust===c);
+  return paper('對方料庫存表',null,`<div><span>客戶：</span>${esc(c||'全部')}</div><div><span>截至：</span>${ymd(today())}</div>`,
+  T([['客戶'],['料名'],['收到',1],['生產用掉',1],['殘次',1],['已歸還',1],['原料庫存',1],['廢料',1]],mats.map(o=>`<tr><td>${esc(o.cust)}</td><td>${esc(o.mat)}</td><td class="n">${fq(o.in,o.unit,1)}</td><td class="n">${fq(o.used,o.unit,1)}</td><td class="n">${fq(o.scrap,o.unit,1)}</td><td class="n">${fq(o.retRaw,o.unit,1)}</td><td class="n"><b>${fq(o.raw,o.unit,1)}</b></td><td class="n">${fq(o.scrapLeft,o.unit,1)}</td></tr>`))+
+  `<div><b>成品（做好未交）</b></div>`+T([['客戶'],['代工商品'],['已生產',1],['已交貨',1],['在我們這',1]],fin.map(f=>`<tr><td>${esc(f.cust)}</td><td>${esc(f.name)}</td><td class="n">${fmt(f.made)}</td><td class="n">${fmt(f.out)}</td><td class="n"><b>${fmt(f.left)} ${esc(f.unit)}</b></td></tr>`)),['製表','主管','客戶確認'])}
+function openSheet(html){const o=$('#overlay');o.innerHTML=`<div class="sheetbar"><div class="row between"><b>預覽</b><div class="row"><button class="btn primary" type="button" onclick="window.print()">列印／存 PDF</button><button class="btn" type="button" data-closesheet>關閉</button></div></div></div>${html}`;o.hidden=false}
 
 /* ---------- 事件 ---------- */
-function shortName(){return (me||'').split('@')[0]}
 document.addEventListener('click',e=>{
-  const t=e.target.closest('button,tr[data-open]');if(!t)return;
-  if(t.dataset.tab){view.page=t.dataset.tab;view.no=null;location.hash='';render();scrollTo(0,0);return}
-  if(t.dataset.open){view.page='job';view.no=t.dataset.open;location.hash='job='+encodeURIComponent(view.no);render();scrollTo(0,0);return}
-  if(t.dataset.filter){view.filter=t.dataset.filter;render();return}
-  if('cancelform' in t.dataset){view.page=view.no&&JOBS.has(view.no)?'job':'list';render();return}
-  if('edit' in t.dataset){view.page='edit';render();return}
-  if('copy' in t.dataset){const o=JOBS.get(view.no);view.copy={...o,title:'',qty:'',date:today(),due:o.due};view.page='new';render();scrollTo(0,0);return}
-  if('addbom' in t.dataset){$('#bomRows').insertAdjacentHTML('beforeend',bomRow({}));return}
-  if('rmbom' in t.dataset){t.closest('.bomr').remove();return}
-  if(t.dataset.print){openSheet(t.dataset.print,JOBS.get(view.no));return}
-  if('closesheet' in t.dataset){$('#overlay').hidden=true;return}
-  const j=view.no&&JOBS.get(view.no);
-  if(t.dataset.del&&j){const [k,id]=t.dataset.del.split('|');if(!confirm('確定刪除這一筆？'))return;j[k]=(j[k]||[]).filter(r=>r.id!==id);saveJob(j,'已刪除');return}
-  if(t.dataset.commdone){const [no,id]=t.dataset.commdone.split('|');const x=JOBS.get(no);const c=x&&(x.comms||[]).find(c=>c.id===id);if(c){c.done=true;c.doneAt=today();saveJob(x,'已完成')}return}
-  if(t.dataset.cancel&&j){const on=t.dataset.cancel==='1';if(on&&!confirm('確定取消這張代工單？之後可以恢復。'))return;j.cancel=on;saveJob(j,on?'已取消':'已恢復');return}
-  if('deljob' in t.dataset&&j){if(!confirm('確定刪除整張代工單 '+j.no+'？刪除後無法復原。'))return;fdb.ref('jxc/oem/'+j.no).remove().then(()=>{JOBS.delete(j.no);view={...view,page:'list',no:null};location.hash='';render();toast('已刪除')}).catch(()=>toast('刪除失敗'));return}
+  const t=e.target.closest('button');if(!t)return;const ds=t.dataset;
+  if(ds.tab){view={...view,page:ds.tab,form:null,edit:null};render();scrollTo(0,0);return}
+  if('closesheet' in ds){$('#overlay').hidden=true;return}
+  if('printstock' in ds){openSheet(stockSheet());return}
+  if(ds.print){openSheet(sheet(D.get(ds.print)));return}
+  if('newprod' in ds){view.form='prod';view.edit=null;view.copyCust='';render();return}
+  if(ds.editprod){view.form='prod';view.edit=ds.editprod;render();scrollTo(0,0);return}
+  if(ds.copyprod){const p=P.get(ds.copyprod);const id=uid();P.set(id,{...p,id,name:p.name+'（複製）'});view.form='prod';view.edit=id;view.copyTmp=id;render();scrollTo(0,0);return}
+  if(ds.delprod){const used=[...D.values()].some(d=>d.prod===ds.delprod||(d.lines||[]).some(l=>l.prod===ds.delprod));if(used){toast('已有單據用到這個商品，不能刪除');return}if(!confirm('刪除這個代工商品？'))return;put('p',P,ds.delprod,null,'已刪除');return}
+  if('closeform' in ds){if(view.copyTmp){P.delete(view.copyTmp);view.copyTmp=null}view.form=null;view.edit=null;render();return}
+  if(ds.newdoc){view.form=ds.newdoc;view.edit=null;render();return}
+  if(ds.editdoc){view.form=view.page;view.edit=ds.editdoc;render();scrollTo(0,0);return}
+  if(ds.deldoc){const d=D.get(ds.deldoc);if(!d)return;if(d.kind==='DL'&&docs('BL').some(b=>(b.lines||[]).some(l=>l.dl===d.no))){toast('這張交貨單已經請款，請先刪除請款單');return}
+    if(!confirm('確定刪除 '+d.no+'？'))return;put('d',D,d.no,null,'已刪除');return}
+  if(ds.paid){const d=D.get(ds.paid);const dt=today();d.paid=true;d.paidDate=dt;saveDoc(d,'已標記收款');return}
+  if(ds.addrow==='bom'){$('#bomRows').insertAdjacentHTML('beforeend',bomRow({}));return}
+  if(ds.addrow==='rc'){$('#rcRows').insertAdjacentHTML('beforeend',rcRow({}));return}
+  if('rmrow' in ds){t.closest('.rowx').remove();return}
 });
-document.addEventListener('input',e=>{if(e.target.id==='q'){view.q=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)}});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.name==='fcust'){view.cust=t.value;render();return}
+  const f=t.form;if(!f||f.id!=='docForm')return;const k=f.dataset.kind;
+  if(t.id==='rcProd'&&t.value){const p=P.get(t.value);const have=new Set($$('#rcRows .rowx').map(r=>r.querySelector('.lp').value+'|'+r.querySelector('.lm').value));
+    (p.bom||[]).forEach(b=>{if(!have.has(p.id+'|'+b.mat))$('#rcRows').insertAdjacentHTML('beforeend',rcRow({prod:p.id,mat:b.mat,unit:isW(b.unit)?'台斤':b.unit}))});t.value='';return}
+  if(t.name==='cust'){if(k==='RC')$('#rcProd').innerHTML=prodOpts(t.value);if(k==='DL')dlBox(null);if(k==='BL')blBox(null);return}
+  if(k==='MO'&&t.name==='prod'){moBox(null);return}
+  if(k==='BL')blCalc();
+});
+document.addEventListener('input',e=>{const t=e.target,f=t.form;if(!f||f.id!=='docForm')return;
+  if(f.dataset.kind==='MO'&&t.name==='qty'){const p=P.get(f.prod.value);if(!p)return;$$('#moBox .rowx').forEach((r,i)=>{const u=r.querySelector('.uq');if(u.dataset.auto==='1')u.value=num(t.value)*num((p.bom[i]||{}).per)||''})}
+  if(f.dataset.kind==='MO'&&t.classList.contains('uq'))t.dataset.auto='0';
+  if(f.dataset.kind==='BL')blCalc();
+});
 document.addEventListener('submit',e=>{
-  e.preventDefault();const f=e.target,v=Object.fromEntries(new FormData(f));
-  if(f.id==='jobForm'){
-    if(!v.cust.trim()||!v.title.trim()){$('#formErr').textContent='請填客戶與代工內容';return}
-    const old=view.page==='edit'?JOBS.get(view.no):null;
-    const j=old?{...old}:{no:nextNo(v.date),created:nowStr(),by:me,mats:[],work:[],ship:[],comms:[]};
-    ['date','cust','contact','phone','title','unit','due','unitType','owner','spec','note'].forEach(k=>j[k]=(v[k]||'').trim());
-    ['qty','price','extra','wStd','wMin','wMax'].forEach(k=>j[k]=v[k]===''||v[k]==null?'':num(v[k]));
-    j.bom=[...f.querySelectorAll('.bomr')].map(r=>({name:r.querySelector('.bn').value.trim(),per:num(r.querySelector('.bp').value),unit:r.querySelector('.bu').value.trim()})).filter(b=>b.name);
-    view.page='job';view.no=j.no;location.hash='job='+encodeURIComponent(j.no);
-    saveJob(j,old?'已儲存修改':'已建立 '+j.no);scrollTo(0,0);return;
-  }
-  const j=JOBS.get(view.no);if(!j)return;
-  if(f.id==='countForm'){j.counts={...(j.counts||{}),[v.name]:{qty:num(v.qty),unit:(v.unit||'').trim()||unitOf(j,v.name),date:v.date,by:shortName()}};saveJob(j,'已記錄實秤剩餘');return}
-  if(f.id==='billForm'){j.bill={date:v.date,amount:v.amount===''?'':num(v.amount),inv:(v.inv||'').trim(),paidDate:v.paidDate||(v.paid?today():''),paid:!!v.paid};
-    if(j.bill.paid&&!j.bill.date)j.bill.date=j.bill.paidDate;saveJob(j,'已儲存');return}
-  const k=f.dataset.add;if(!k)return;
-  const r={id:uid(),at:nowStr(),by:shortName()};
-  Object.keys(v).forEach(x=>{if(!/^s[cu]_/.test(x))r[x]=typeof v[x]==='string'?v[x].trim():v[x]});
-  if(k==='work'){r.scrap=(j.bom||[]).map((b,i)=>({name:b.name,qty:num(v['sc_'+i]),unit:v['su_'+i]||b.unit})).filter(x=>x.qty)}
-  if(k==='mats'&&!r.unit)r.unit=unitOf(j,r.name);
-  ['qty','loss','hours'].forEach(x=>{if(x in r)r[x]=r[x]===''?'':num(r[x])});
-  if(k==='work'&&!r.qty&&!r.hours&&!r.loss&&!r.scrap.length){toast('請填完成數量、殘次或工時');return}
-  j[k]=[...(j[k]||[]),r];
-  if(k!=='comms')j[k].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
-  saveJob(j,'已記錄');
+  e.preventDefault();const f=e.target;const v=Object.fromEntries(new FormData(f));const err=m=>{const x=$('#formErr');if(x)x.textContent=m;else toast(m)};
+  if(f.id==='prodForm'){
+    const bom=$$('#bomRows .rowx').map(r=>({mat:r.querySelector('.bm').value.trim(),per:num(r.querySelector('.bp').value),unit:r.querySelector('.bu').value.trim()})).filter(b=>b.mat);
+    if(!bom.length)return err('至少要有一種料');
+    const id=view.edit||uid();const p={...(P.get(id)||{}),id,cust:v.cust.trim(),name:v.name.trim(),unit:v.unit.trim()||'件',spec:v.spec.trim(),bom};
+    ['price','wStd','wMin','wMax'].forEach(k=>p[k]=v[k]===''?'':num(v[k]));
+    view.form=null;view.edit=null;view.copyTmp=null;saveProd(p,'已儲存代工商品');return}
+  if(f.id==='ajForm'){const [c,m]=v.k.split('\u0001');const o=rawOf(c,m);const u=(v.unit||'').trim()||o.unit;const act=conv(v.qty,u,o.unit);if(act===null)return toast('單位無法換算');
+    const d={no:nextNo('AJ',v.date),kind:'AJ',date:v.date||today(),cust:c,mat:m,unit:o.unit,actual:act,delta:act-o.raw,by:shortName()};saveDoc(d,'已記錄盤點，調整 '+fmt(d.delta)+' '+o.unit);return}
+  if(f.id!=='docForm')return;
+  const k=f.dataset.kind,old=view.edit?D.get(view.edit):null;
+  const d={...(old||{}),kind:k,no:old?old.no:nextNo(k,v.date),date:v.date,note:(v.note||'').trim(),by:old?old.by:shortName()};
+  if(k!=='MO')d.cust=v.cust;
+  if(k==='RC'){d.sender=v.sender.trim();d.people=v.people.trim();
+    d.lines=$$('#rcRows .rowx').map(r=>({prod:r.querySelector('.lp').value,mat:r.querySelector('.lm').value.trim(),qty:num(r.querySelector('.lq').value),unit:r.querySelector('.lu').value.trim()})).filter(l=>l.mat&&l.qty);
+    d.lines.forEach(l=>{if(!l.unit)l.unit=matUnit(d.cust,l.mat)});
+    if(!d.lines.length)return err('請選代工商品或加一筆料，並填數量')}
+  if(k==='MO'){const p=P.get(v.prod);if(!p)return err('請選代工商品');d.prod=p.id;d.cust=p.cust;d.qty=num(v.qty);d.bad=num(v.bad);d.hours=num(v.hours);d.people=v.people.trim();d.wts=v.wts.trim();
+    d.use=$$('#moBox .rowx').map(r=>({mat:r.dataset.mat,qty:num(r.querySelector('.uq').value),unit:r.dataset.unit}));
+    d.scrap=$$('#moBox .rowx').map(r=>({mat:r.dataset.mat,qty:num(r.querySelector('.sq').value),unit:r.querySelector('.su').value})).filter(x=>x.qty)}
+  if(k==='DL'){d.people=v.people.trim();d.recv=v.recv.trim();
+    d.lines=$$('#dlBox [data-prod]').map(r=>({prod:r.dataset.prod,qty:num(r.querySelector('.dq').value)})).filter(l=>l.qty);
+    d.rets=[];$$('#dlBox [data-mat]').forEach(r=>{const m=r.dataset.mat;const rq=num(r.querySelector('.rq').value),sq=num(r.querySelector('.sq').value);
+      if(rq)d.rets.push({mat:m,type:'raw',qty:rq,unit:r.querySelector('.ru').value});if(sq)d.rets.push({mat:m,type:'scrap',qty:sq,unit:r.querySelector('.su').value})});
+    if(!d.lines.length&&!d.rets.length)return err('請填交貨數量或歸還的料')}
+  if(k==='BL'){d.inv=v.inv.trim();d.extra=v.extra===''?'':num(v.extra);
+    d.lines=$$('.blr').filter(r=>r.querySelector('.bc').checked).map(r=>({dl:r.dataset.dl,li:+r.dataset.li,prod:r.dataset.prod,qty:num(r.querySelector('.bq').value),price:num(r.querySelector('.bp').value)})).filter(l=>l.qty);
+    const over=$$('.blr').find(r=>r.querySelector('.bc').checked&&num(r.querySelector('.bq').value)>num(r.querySelector('.bq').max));if(over)return err('請款數量超過未請款數量');
+    if(!d.lines.length)return err('請勾選要請款的交貨')}
+  view.form=null;view.edit=null;saveDoc(d,(old?'已儲存 ':'已建立 ')+d.no);scrollTo(0,0);
 });
 addEventListener('keydown',e=>{if(e.key==='Escape')$('#overlay').hidden=true});
-addEventListener('hashchange',()=>{const m=location.hash.match(/job=([^&]+)/);if(m){view.page='job';view.no=decodeURIComponent(m[1]);render()}});
 
 /* ---------- 登入與連線 ---------- */
 function gate(html){$('#main').innerHTML='<section class="panel" style="max-width:460px;margin:8vh auto;text-align:center">'+html+'</section>';$('#tabs').innerHTML=''}
+// 正在填表時不要重畫，避免打到一半被清掉
+let pending=false;
+const busy=()=>!!view.form;
+setInterval(()=>{if(pending&&!busy()){pending=false;render()}},1500);
+function load(o){P.clear();D.clear();Object.entries(o.p||{}).forEach(([k,v])=>{const d=dec(v);if(d)P.set(k,d)});Object.entries(o.d||{}).forEach(([k,v])=>{const d=dec(v);if(d)D.set(k,d)})}
 function start(){
+  let auth;
   try{firebase.initializeApp(FIREBASE_CONFIG);fdb=firebase.database();auth=firebase.auth()}catch(e){gate('<p>連不上 Firebase，請檢查網路後重新整理頁面。</p>');return}
   document.addEventListener('click',e=>{
     if(e.target.id==='signIn')auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(err=>{if(err&&/popup-blocked|not-supported/.test(err.code))auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider());else if(!(err&&err.code==='auth/popup-closed-by-user'))alert('登入失敗：'+(err&&err.message||err))});
@@ -652,36 +622,24 @@ function start(){
     let ok=me.toLowerCase()===OWNER;
     if(!ok){try{ok=(await fdb.ref('jxcMembers/'+mkey(me)).get()).val()===true}catch(e){}}
     if(!ok){gate('<h2>還不能使用</h2><p class="lead">'+esc(me)+' 還沒有被加入使用名單。請管理者在進銷存「權限設定」加入這個帳號。</p><button type="button" class="btn" id="signOut">換一個帳號</button>');return}
-    opened=true;connect();
+    opened=true;
+    fdb.ref('jxc/oem').on('value',s=>{load({p:(s.child('p').val()||{}),d:(s.child('d').val()||{})});$('#syncTag').textContent='已連線';if(busy())pending=true;else render()},()=>{$('#syncTag').textContent='連線中斷，請重新整理'});
+    fdb.ref('jxc/customers').get().then(s=>{const a=[];s.forEach(ch=>{const d=dec(ch.val());if(d&&d.name)a.push(d.name)});CUSTS=a;fillLists()}).catch(()=>{});
   });
 }
-function connect(){
-  const m=location.hash.match(/job=([^&]+)/);if(m){view.page='job';view.no=decodeURIComponent(m[1])}
-  let first=true;
-  fdb.ref('jxc/oem').on('value',s=>{JOBS.clear();s.forEach(ch=>{const d=dec(ch.val());if(d)JOBS.set(ch.key,d)});$('#syncTag').textContent='已連線';first=false;
-    if(!busy())render();else pending=true},
-    ()=>{$('#syncTag').textContent='連線中斷，請重新整理'});
-  fdb.ref('jxc/customers').get().then(s=>{const a=[];s.forEach(ch=>{const d=dec(ch.val());if(d&&d.name)a.push(d.name)});CUSTS=a;fillLists()}).catch(()=>{});
-}
-// 正在輸入時不要重畫，避免打到一半被清掉
-let pending=false;
-function busy(){const a=document.activeElement;if(!a||!a.closest)return false;const f=a.closest('form');if(!f)return false;return [...f.elements].some(el=>(el.tagName==='TEXTAREA'||el.type==='text'||!el.type||el.type==='number')&&el.value&&el.defaultValue!==el.value)}
-setInterval(()=>{if(pending&&!busy()){pending=false;render()}},1500);
 // 測試版：網址加 ?demo=1 或直接開下載的檔案，不用登入，資料只存在這台電腦的瀏覽器（不會碰到正式資料）。
 function demo(){
-  const K='jxc-oem-demo';const load=()=>{try{return JSON.parse(localStorage.getItem(K)||'{}')}catch(e){return {}}};
-  Object.entries(load()).forEach(([k,v])=>JOBS.set(k,v));
-  const store=()=>{const o={};JOBS.forEach((v,k)=>o[k]=v);localStorage.setItem(K,JSON.stringify(o))};
-  fdb={ref:p=>({set:async()=>store(),remove:async()=>{JOBS.delete(p.split('/').pop());store()}})};
+  const K='jxc-oem2-demo';let o={};try{o=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
+  load(o);
+  const store=()=>{const x={p:{},d:{}};P.forEach((v,k)=>x.p[k]=enc(v));D.forEach((v,k)=>x.d[k]=enc(v));localStorage.setItem(K,JSON.stringify(x))};
+  fdb={ref:()=>({set:async()=>store(),remove:async()=>store()})};
   me='測試帳號';
   $('#syncTag').textContent='測試版・資料只存在這台電腦';
   $('#userBox').innerHTML='<button type="button" class="link" id="demoClear">清空測試資料</button>';
-  document.addEventListener('click',e=>{if(e.target.id==='demoClear'&&confirm('清空所有測試資料？')){localStorage.removeItem(K);JOBS.clear();view.page='list';view.no=null;location.hash='';render()}});
-  const m=location.hash.match(/job=([^&]+)/);if(m){view.page='job';view.no=decodeURIComponent(m[1])}
+  document.addEventListener('click',e=>{if(e.target.id==='demoClear'&&confirm('清空所有測試資料？')){localStorage.removeItem(K);P.clear();D.clear();view={page:'stock',form:null,edit:null,cust:''};render()}});
   render();
 }
-if(window.__OEM_TEST__)window.__OEM_TEST__({JOBS,render,view,setMe:x=>me=x,saveHook:f=>{fdb={ref:()=>({set:async()=>f(),remove:async()=>f()})}}});
-else if(location.protocol==='file:'||/[?&]demo=1/.test(location.search))demo();
+if(location.protocol==='file:'||/[?&]demo=1/.test(location.search))demo();
 else start();
 </script>
 </body>
