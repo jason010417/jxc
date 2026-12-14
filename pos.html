@@ -95,6 +95,27 @@ main{padding-block:10px 40px}
 .keys button{border:0;border-radius:4px;background:var(--key);color:var(--key-fg);font-size:1.6rem;font-weight:700;padding:10px 0}
 .keys .fn{font-size:1.15rem}
 .keys .ok{grid-row:span 2;background:var(--ok);color:var(--ok-fg);font-size:1.5rem}
+/* 平板直向：商品在上、購物清單＋數字鍵＋結帳在下，一個畫面看完不用捲動 */
+@media (orientation:portrait) and (min-width:600px) and (max-width:1100px){
+  .pos{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto auto;
+    grid-template-areas:"cats cats" "grid grid" "cartbox line" "cartbox keys" "total keys" "cust cust";gap:6px;height:var(--posH,auto)}
+  .pos .panel{display:contents}
+  .pos .right{order:0}
+  .cats,.grid,.cartbox,.inputline,.keys,.total,.cust{border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
+  .cats{grid-area:cats}
+  .grid{grid-area:grid;max-height:none;min-height:0;padding:6px;grid-template-columns:repeat(5,minmax(0,1fr));align-content:start}
+  .tile{min-height:70px;font-size:.92rem}
+  .cartbox{grid-area:cartbox;min-height:0;max-height:none;height:100%}
+  .total{grid-area:total;background:var(--head);border-color:var(--head)}
+  .inputline{grid-area:line;background:var(--head);border-color:var(--head);font-size:.78rem;padding:4px 10px}
+  .keys{grid-area:keys;padding:4px}
+  .keys button{padding:12px 0;font-size:1.45rem}
+  .cust{grid-area:cust;grid-template-columns:repeat(8,minmax(0,1fr)) 1.3fr 1.3fr}
+  .cust button{padding:9px 0;font-size:1.05rem}
+  .cust .act{display:contents}
+  .cust .act button{font-size:.95rem;order:1}
+  .cust .note{display:none}
+}
 
 /* 結帳視窗 */
 .modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
@@ -743,7 +764,14 @@ function addItem(id){const n=parseInt(buf)||1;buf="";const i=cart.findIndex(l=>l
   if(i>=0){cart[i].qty+=n;sel=i;renderCart();return}
   const c=comboOf(id);if(c)cart.push({id:c.code,name:c.name,qty:n,price:c.price,parts:comboParts(c)});
   else cart.push({id,name:iname(id),qty:n,price:CATM[id].price||0});sel=cart.length-1;renderCart()}
-function renderCart(){
+// 平板直向時，收銀畫面高度剛好填滿螢幕（商品區自己捲動）
+const portraitMQ=matchMedia("(orientation:portrait) and (min-width:600px) and (max-width:1100px)");
+function fitPos(){const el=document.querySelector(".pos");if(!el)return;
+  if(!portraitMQ.matches||el.offsetParent===null){el.style.removeProperty("--posH");return}
+  const top=el.getBoundingClientRect().top+window.scrollY;let h=Math.max(560,window.innerHeight-top-10);el.style.setProperty("--posH",h+"px");
+  const over=document.documentElement.scrollHeight-window.innerHeight;if(over>0)el.style.setProperty("--posH",Math.max(560,h-over)+"px")}
+window.addEventListener("resize",fitPos);portraitMQ.addEventListener?.("change",fitPos);
+function renderCart(){setTimeout(fitPos,0);
   $("#cartBody").innerHTML=cart.map((l,i)=>`<tr data-i="${i}" class="${i===sel?"sel":""}"><td>${i+1}</td><td>${esc(l.name)}</td><td>${l.price}</td><td>${l.qty}</td><td>${money(l.qty*l.price)}</td></tr>`).join("");
   $("#cartEmpty").hidden=cart.length>0;
   $("#cartBody").querySelectorAll("tr").forEach(tr=>tr.onclick=()=>{sel=+tr.dataset.i;renderCart()});
