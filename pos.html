@@ -96,7 +96,7 @@ main{padding-block:10px 40px}
 .keys .fn{font-size:1.15rem}
 .keys .ok{grid-row:span 2;background:var(--ok);color:var(--ok-fg);font-size:1.5rem}
 /* 平板直向：商品在上、購物清單＋數字鍵＋結帳在下，一個畫面看完不用捲動 */
-@media (orientation:portrait) and (min-width:600px) and (max-width:1100px){
+@media (orientation:portrait) and (min-width:481px) and (max-width:1100px){
   .pos{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto auto;
     grid-template-areas:"cats cats" "grid grid" "cartbox line" "cartbox keys" "total keys" "cust cust";gap:6px;height:var(--posH,auto)}
   .pos .panel{display:contents}
@@ -115,6 +115,17 @@ main{padding-block:10px 40px}
   .cust .act{display:contents}
   .cust .act button{font-size:.95rem;order:1}
   .cust .note{display:none}
+}
+@media (orientation:portrait) and (min-width:481px) and (max-width:700px){
+  .pos{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tile{min-height:60px;font-size:.84rem}
+  .cart th,.cart td{padding:5px 4px;font-size:.85rem}
+  .cart th:first-child,.cart td:first-child{display:none}
+  .keys button{padding:10px 0;font-size:1.3rem}.keys .fn{font-size:1rem}
+  .inputline span{display:none}.inputline::before{content:"輸入數字";font-size:.8rem}
+  .total b{font-size:1.35rem}.total .arrows button{width:34px;height:34px}
+  .cust button{font-size:.92rem}.cust .act button{font-size:.8rem}
 }
 
 /* 結帳視窗 */
@@ -247,7 +258,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
   <section id="v-pos">
     <div class="pos">
       <div class="panel cart">
-        <div class="cartbox"><table><thead><tr><th>序</th><th>商品名稱</th><th>單價</th><th>數量</th><th>金額</th></tr></thead><tbody id="cartBody"></tbody></table><div class="empty" id="cartEmpty">點右邊的商品開始結帳</div></div>
+        <div class="cartbox"><table><thead><tr><th>序</th><th>商品名稱</th><th>單價</th><th>數量</th><th>金額</th></tr></thead><tbody id="cartBody"></tbody></table><div class="empty" id="cartEmpty">點商品開始結帳</div></div>
         <div class="total"><span>應收</span><b id="cartTotal">0</b><span class="arrows"><button id="up" aria-label="上一列">▲</button><button id="down" aria-label="下一列">▼</button></span></div>
         <div class="cust" id="cust">
           <button class="m" data-g="男老">男老</button><button class="m" data-g="男中">男中</button><button class="m" data-g="男青">男青</button><button class="m" data-g="男少">男少</button>
@@ -765,7 +776,7 @@ function addItem(id){const n=parseInt(buf)||1;buf="";const i=cart.findIndex(l=>l
   const c=comboOf(id);if(c)cart.push({id:c.code,name:c.name,qty:n,price:c.price,parts:comboParts(c)});
   else cart.push({id,name:iname(id),qty:n,price:CATM[id].price||0});sel=cart.length-1;renderCart()}
 // 平板直向時，收銀畫面高度剛好填滿螢幕（商品區自己捲動）
-const portraitMQ=matchMedia("(orientation:portrait) and (min-width:600px) and (max-width:1100px)");
+const portraitMQ=matchMedia("(orientation:portrait) and (min-width:481px) and (max-width:1100px)");
 function fitPos(){const el=document.querySelector(".pos");if(!el)return;
   if(!portraitMQ.matches||el.offsetParent===null){el.style.removeProperty("--posH");return}
   const top=el.getBoundingClientRect().top+window.scrollY;let h=Math.max(560,window.innerHeight-top-10);el.style.setProperty("--posH",h+"px");
