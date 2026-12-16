@@ -382,6 +382,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
           <tr><td class="l">月報表</td><td>全部門市</td><td>自己門市</td><td>自己門市</td></tr>
           <tr><td class="l">商品按鈕、門市帳號</td><td>✓</td><td>—</td><td>—</td></tr>
           <tr><td class="l">刪除交易、進貨、盤點紀錄</td><td>✓</td><td>—</td><td>—</td></tr>
+          <tr><td class="l">日結重新開帳</td><td>✓</td><td>—</td><td>—</td></tr>
         </tbody></table></div>
 
         
@@ -820,7 +821,7 @@ $("#pyOff").oninput=()=>{disc.off=Math.max(0,parseInt($("#pyOff").value)||0);dis
 const pm=$("#payModal"),pyCash=$("#pyCash");
 $("#checkout").onclick=()=>{
   if(!cart.length){toast("還沒有點商品");return}
-  if(isClosed(posStore,today())){toast("今天已經關帳，要先到「日結關帳」按「重新開帳」才能再結帳");return}
+  if(isClosed(posStore,today())){toast("今天已經關帳，要請管理者到「日結關帳」重新開帳才能再結帳");return}
   disc={rate:100,off:0};$("#pyRate").value="";$("#pyOff").value="";
   pyCash.value="";$("#pyInv").value="";$("#pyInv2").value="";pyType="2";$("#pyTax").value="";$("#pyTitle").value="";
   discUpd();pm.hidden=false;pyCash.focus()};
@@ -844,7 +845,7 @@ pyCash.oninput=payUpd;
 $("#pyCancel").onclick=()=>{pm.hidden=true;if(dirty){dirty=false;boot()}};
 let paying=false;
 $("#pyDone").onclick=async()=>{
-  if(isClosed(posStore,today())){toast("今天已經關帳，要先到「日結關帳」按「重新開帳」才能再結帳");return}
+  if(isClosed(posStore,today())){toast("今天已經關帳，要請管理者到「日結關帳」重新開帳才能再結帳");return}
   if(paying)return;const c=parseInt(pyCash.value);if(!isNaN(c)&&c<payDue()){toast("收的錢不夠");return}
   if(!INV())pyType="2";
   const mx=mixed(cart),inv=INV()?$("#pyInv").value.trim().toUpperCase():"",inv2=INV()&&mx?$("#pyInv2").value.trim().toUpperCase():"",taxId=INV()?$("#pyTax").value.trim():"";
@@ -982,8 +983,8 @@ function renderClose(){
   if(document.activeElement!==$("#clNote"))$("#clNote").value=rec?rec.note||"":"";
   cash.disabled=$("#clNote").disabled=closed||!rw;
   const diffUpd=()=>{const c=parseInt(cash.value),df=isNaN(c)?0:c-D0.sum.income;$("#clDiff").innerHTML=isNaN(c)?"":df===0?'<span class="pill ok">現金相符</span>':`<span class="pill bad">${df>0?"多":"少"} ${money(Math.abs(df))} 元</span>`};cash.oninput=diffUpd;diffUpd();
-  $("#clWarn").textContent=[INV()&&D0.sum.noinv?`還有 ${D0.sum.noinv} 筆沒填發票號碼，建議先到「今日交易」補好再關帳。`:"",closed?"關帳後這天不能再結帳；要更正請按「重新開帳」。":"關帳後這天就不能再結帳。"].filter(Boolean).join(" ");
-  $("#clBtns").innerHTML=(rw&&!closed?`<button class="btn good" id="clDo" style="padding:10px 18px">關帳並存成 PDF</button>`:"")+`<button class="btn" id="clPdf">${closed?"存成 PDF":"先看 PDF（不關帳）"}</button>`+(rw&&closed?`<button class="btn" id="clReopen">重新開帳</button>`:"");
+  $("#clWarn").textContent=[INV()&&D0.sum.noinv?`還有 ${D0.sum.noinv} 筆沒填發票號碼，建議先到「今日交易」補好再關帳。`:"",closed?(isStaff()?"關帳後這天不能再結帳；要更正請按「重新開帳」。":"關帳後這天不能再結帳；要更正請找管理者重新開帳。"):"關帳後這天就不能再結帳。"].filter(Boolean).join(" ");
+  $("#clBtns").innerHTML=(rw&&!closed?`<button class="btn good" id="clDo" style="padding:10px 18px">關帳並存成 PDF</button>`:"")+`<button class="btn" id="clPdf">${closed?"存成 PDF":"先看 PDF（不關帳）"}</button>`+(isStaff()&&closed?`<button class="btn" id="clReopen">重新開帳</button>`:"");
   $("#clItems").innerHTML=D0.items.map(([n,a])=>`<tr><td class="l">${esc(n)}</td><td>${a.qty}</td><td>${money(a.amt)}</td></tr>`).join("")||`<tr><td colspan="3" style="text-align:center">這天沒有銷售</td></tr>`;
   $("#clStock").innerHTML=D0.stock.map(r=>`<tr><td class="l">${esc(r.name)}</td><td>${r.open}</td><td>${r.inn}</td><td>${r.sold}</td><td class="${r.adj<0?"neg":""}">${r.adj>0?"+":""}${r.adj}</td><td><b>${r.close}</b></td></tr>`).join("")||`<tr><td colspan="6" style="text-align:center">沒有庫存資料</td></tr>`;
   const b=$("#clDo");if(b){let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次確認關帳";return}b.disabled=true;
@@ -992,7 +993,7 @@ function renderClose(){
     if(await put(`stores/${s}/closes/${d}`,r)){await flush();
       if(pendOf(s))toast("關帳資料還沒上傳。請連上網路按上方「上傳」，上傳成功才算關帳完成");else toast("已關帳，資料已上傳");printClose(s,d)}else b.disabled=false}}
   $("#clPdf").onclick=()=>printClose(s,d);
-  const ro=$("#clReopen");if(ro){let armed=false;ro.onclick=async()=>{if(!armed){armed=true;ro.textContent="再按一次確認重新開帳";return}
+  const ro=isStaff()&&$("#clReopen");if(ro){let armed=false;ro.onclick=async()=>{if(!armed){armed=true;ro.textContent="再按一次確認重新開帳";return}
     if(await put(`stores/${s}/closes/${d}`,{...rec,reopened:true,reopenBy:ME.name,reopenAt:new Date().toISOString()}))toast("已重新開帳，可以繼續結帳或更正")}}
 }
 // 產生 A4 日結報表，用瀏覽器「列印 → 另存為 PDF」存檔
