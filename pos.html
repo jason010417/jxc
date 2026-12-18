@@ -344,7 +344,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
   </section>
 
   <section id="v-set" hidden>
-    <div class="row" style="margin-bottom:8px"><label for="pkStore">門市</label><select id="pkStore"></select><span class="hint" style="margin:0">（商品按鈕、常用格子跟著這間門市；點下面每一列可以展開或收起）</span></div>
+    <div class="row" style="margin-bottom:8px"><label for="pkStore">門市</label><select id="pkStore"></select><span class="hint" style="margin:0">（商品按鈕、自訂分頁跟著這間門市；點下面每一列可以展開或收起）</span></div>
     <details class="fold" data-fold="發票"><summary>發票</summary><div class="foldbody">
         <label class="card" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="optInv" style="width:20px;height:20px"><span>使用發票功能（手開發票號碼、未稅／稅額、三聯式、免稅品項）。<br><small style="color:var(--muted)">不勾就只算金額，結帳和報表都不顯示發票。只有本會同仁可以改。</small></span></label>
         
@@ -388,15 +388,19 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
         
     </div></details>
     <details class="fold" data-fold="門市商品按鈕"><summary>門市商品按鈕</summary><div class="foldbody">
-        <p class="hint">先選門市（會跟收銀畫面的門市同步）。勾選的商品才會出現在收銀畫面的各個分類標籤底下，沒勾的不顯示。「常用」另外在下面的 4×4 格子設定。「免稅」打勾的品項開發票時不算稅，跟應稅商品一起賣會提醒分開開。品名和單價（含稅價）跟著進銷存的品項清單，要改請到進銷存改。</p>
+        <p class="hint">先選門市（會跟收銀畫面的門市同步）。勾選的商品才會出現在收銀畫面的自動分類標籤底下，沒勾的不顯示。要自己分組（例如茶葉、茶包分開）請用下面的「自訂分頁」。「免稅」打勾的品項開發票時不算稅，跟應稅商品一起賣會提醒分開開。品名和單價（含稅價）跟著進銷存的品項清單，要改請到進銷存改。</p>
         <div class="row"><input type="search" id="pkSearch" placeholder="搜尋品名" style="flex:1 1 140px"></div>
         <div id="pkList" style="margin-top:8px"></div>
 
         
     </div></details>
-    <details class="fold" data-fold="常用 4×4 格子"><summary>常用 4×4 格子（<span id="favStoreName"></span>）</summary><div class="foldbody">
-        <p class="hint">每格輸入料號（例：103008-003）或組合代碼（例：G01），收銀畫面的「常用」會照這個位置排。空白的格子就空著。</p>
+    <details class="fold" data-fold="自訂分頁"><summary>自訂分頁 10 組 4×4（<span id="favStoreName"></span>）</summary><div class="foldbody">
+        <p class="hint">先點上面 1～10 選一組，取名字（例：茶葉、茶包、果乾），再在格子輸入料號（例：103008-003）或組合代碼（例：G01）。收銀畫面會照這個順序和位置排；有名字又有填格子的組才會出現。同一個商品可以放在好幾組。</p>
+        <div class="row" id="tabPick" style="flex-wrap:wrap;gap:4px"></div>
+        <div class="row" style="margin:8px 0"><label style="flex:1 1 200px">這組的名字 <input type="text" id="tabName" maxlength="12" placeholder="例：茶包"></label>
+          <button class="btn" id="tabClear">清空這組</button><button class="btn" id="tabCopy">複製全部分頁到其他門市</button></div>
         <div class="favgrid" id="favGrid"></div>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="tabHide" style="width:18px;height:18px"><span>收銀畫面只顯示自訂分頁（不顯示進銷存的自動分類）</span></label>
         <datalist id="codeList"></datalist>
 
         
@@ -435,7 +439,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 /* 門市 POS：與進銷存（index.html）共用 Firebase 專案。
    資料放在 jxc/pos/ 底下：
      catalog              商品清單（品名、分類、單價），由本會同仁從 jxc/items 同步，門市帳號看不到成本
-     picks/<門市>          各門市「常用」商品按鈕
+     picks/<門市>          各門市勾選的商品；fav_<門市> 舊常用 4×4；tabs_<門市> 自訂分頁 10 組 4×4
      stores/<門市>/sales   交易；receipts 進貨（含工廠調撥）；adj 盤點／報廢等調整
    門市帳號名單在 jxcPosUsers/<email>：{name, role: store|venue, store}。
    員工帳號（帳號＋密碼，可到任何門市）：jxcPosStaff/<uid>={name,login,active}，jxcPosLogin/<帳號>=登入用 email。
@@ -472,7 +476,8 @@ let ME=null;            // {email,name,role,store}
 let CAT=[],CATM={};     // 商品
 let PICKS={};           // {store:[id]}
 let FREE={};            // 免稅品項 {id:true}，存在 jxc/pos/picks/_tax
-let FAV={};             // 常用 4×4：{store:[16 個料號或組合代碼]}，存在 jxc/pos/picks/fav_<門市>
+let FAV={};             // 舊版常用 4×4：{store:[16 格]}，存在 jxc/pos/picks/fav_<門市>（沒有自訂分頁時當第 1 組）
+let TABS={};            // 自訂分頁：{store:{tabs:[10 組 {name,cells:[16]}],hideCat}}，存在 jxc/pos/picks/tabs_<門市>
 let OPT={};             // 選項 jxc/pos/picks/_opt：{inv:true 使用發票}
 const INV=()=>!!OPT.inv;
 let COMBO=[];           // 組合優惠 [{code,name,price,parts:[{id,qty}]}]，存在 jxc/pos/picks/_combo
@@ -623,7 +628,7 @@ async function start(){
   try{
     OUT=(await KV.get("outbox"))||[];
     const setCat=raw=>{CAT=dec(raw)||[];CATM=Object.fromEntries(CAT.map(x=>[x.id,x]))};
-    const setPicks=v=>{v=v||{};PICKS={};STORES.forEach(([k])=>{PICKS[k]=dec(v[k])||[];FAV[k]=dec(v["fav_"+k])||[]});FREE=dec(v._tax)||{};COMBO=dec(v._combo)||[];OPT=dec(v._opt)||{};document.body.classList.toggle("noinv",!INV())};
+    const setPicks=v=>{v=v||{};PICKS={};STORES.forEach(([k])=>{PICKS[k]=dec(v[k])||[];FAV[k]=dec(v["fav_"+k])||[];TABS[k]=dec(v["tabs_"+k])||null});FREE=dec(v._tax)||{};COMBO=dec(v._combo)||[];OPT=dec(v._opt)||{};document.body.classList.toggle("noinv",!INV())};
     const setStore=(s,v)=>{v=v||{};for(const t of ["sales","receipts","adj","closes","shifts"]){const o={};Object.entries(v[t]||{}).forEach(([k,x])=>{const d=dec(x);if(d)o[k]=d});D[s][t]=o}
       OUT.filter(o=>o.path.startsWith("stores/"+s+"/")).forEach(o=>applyLocal(o.path,o.val))};   // 還沒上傳的蓋在上面
     setCat(await KV.get("catalog"));setPicks(await KV.get("picks"));for(const s of myStores())setStore(s,await KV.get("store:"+s));
@@ -745,7 +750,8 @@ function invRef(lines,type,taxId,title){
 
 
 /* ---------- 收銀 ---------- */
-let cart=[],sel=-1,buf="",cat="常用",cust="",posStore=null;
+let cart=[],sel=-1,buf="",cat="t:0",cust="",posStore=null;
+let tabSel=0;
 function renderPos(){
   if(!posStore||!myStores().includes(posStore)){try{posStore=localStorage.getItem("jxcpos-store")}catch(e){}if(!myStores().includes(posStore))posStore=myStores()[0]}
   const T=today(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1;
@@ -753,19 +759,27 @@ function renderPos(){
   $("#info").innerHTML=`<span>門市 ${storeCtl}</span><span>日期 <b>${T}</b>${isClosed(posStore,T)?' <span class="pill bad">今天已關帳</span>':""}</span><span>下一筆序號 <b>${no}</b></span><span>收銀 <b>${esc(ME.name)}</b></span>`;
   const ps=$("#posStore");if(ps)ps.onchange=e=>{posStore=e.target.value;try{localStorage.setItem("jxcpos-store",posStore)}catch(x){}cart=[];sel=-1;renderPos()};
   const shown=new Set(PICKS[posStore]||[]);
-  const cats=["常用",...new Set(CAT.filter(x=>shown.has(x.id)).map(x=>x.cat))];if(!cats.includes(cat))cat="常用";
-  $("#cats").innerHTML=cats.map(c=>`<button data-c="${esc(c)}" aria-pressed="${c===cat}">${esc(c)}</button>`).join("");
+  const TB=tabsOf(posStore),ctab=TB.tabs.map((x,i)=>[x,i]).filter(([x])=>tabUsed(x));
+  const autoC=(TB.hideCat&&ctab.length)?[]:[...new Set(CAT.filter(x=>shown.has(x.id)).map(x=>x.cat))];
+  const cats=[...ctab.map(([x,i])=>["t:"+i,x.name]),...autoC.map(c=>["c:"+c,c])];
+  if(!cats.length)cats.push(["t:0","常用"]);if(!cats.some(c=>c[0]===cat))cat=cats[0][0];
+  $("#cats").innerHTML=cats.map(([k,n])=>`<button data-c="${esc(k)}" aria-pressed="${k===cat}">${esc(n)}</button>`).join("");
   $("#cats").querySelectorAll("button").forEach(b=>b.onclick=()=>{cat=b.dataset.c;renderPos()});
   const tile=k=>{const c=comboOf(k);if(c){const q=Math.min(...c.parts.map(p=>Math.floor(stockOf(posStore,p.id)/p.qty)));
       return `<button class="tile combo${q<=2?" low":""}" data-id="${esc(c.code)}">${esc(c.name)}<small>組合 $${c.price}・可賣 ${isFinite(q)?q:0}</small></button>`}
     const id=idOf(k);if(!id)return k?`<div class="tile blank">${esc(k)}<small>找不到料號</small></div>`:`<div class="tile blank"></div>`;
     const q=stockOf(posStore,id),p=CATM[id].price;return `<button class="tile${q<=2?" low":""}" data-id="${esc(id)}">${esc(iname(id))}<small>${p?"$"+p:"未定價"}・庫存 ${q}</small></button>`};
-  if(cat==="常用"){const f=FAV[posStore]||[];
-    $("#grid").innerHTML=f.some(Boolean)?Array.from({length:16},(_,i)=>tile(f[i]||"")).join(""):`<div class="empty" style="grid-column:1/-1">還沒設定常用格子，${isStaff()?"請到「設定 → 常用 4×4」輸入料號或組合代碼":"請管理者到設定輸入"}。也可以點上面的分類找商品。</div>`}
-  else $("#grid").innerHTML=CAT.filter(x=>x.cat===cat&&shown.has(x.id)).map(x=>tile(x.code||x.id)).join("")||`<div class="empty" style="grid-column:1/-1">這個分類沒有勾選的商品</div>`;
+  if(cat.startsWith("t:")){const f=TB.tabs[+cat.slice(2)].cells;
+    $("#grid").innerHTML=f.some(Boolean)?Array.from({length:16},(_,i)=>tile(f[i]||"")).join(""):`<div class="empty" style="grid-column:1/-1">還沒設定分頁格子，${isStaff()?"請到「設定 → 自訂分頁」輸入料號或組合代碼":"請管理者到設定輸入"}。</div>`}
+  else $("#grid").innerHTML=CAT.filter(x=>x.cat===cat.slice(2)&&shown.has(x.id)).map(x=>tile(x.code||x.id)).join("")||`<div class="empty" style="grid-column:1/-1">這個分類沒有勾選的商品</div>`;
   $("#grid").querySelectorAll(".tile").forEach(b=>b.onclick=()=>addItem(b.dataset.id));
   renderCart();
 }
+// 自訂分頁：10 組、每組 4×4；還沒設定過就把舊的「常用」當第 1 組
+const NTAB=10;
+function tabsOf(s){const t=TABS[s];const out=Array.from({length:NTAB},(_,i)=>{const x=t&&t.tabs&&t.tabs[i]||{};return {name:String(x.name||""),cells:Array.from({length:16},(_,k)=>(x.cells||[])[k]||"")}});
+  if(!t){out[0].name="常用";out[0].cells=Array.from({length:16},(_,k)=>(FAV[s]||[])[k]||"")}return {tabs:out,hideCat:!!(t&&t.hideCat)}}
+const tabUsed=x=>x.name.trim()&&x.cells.some(Boolean);
 const comboOf=k=>k&&COMBO.find(c=>c.code===k&&c.parts&&c.parts.length);
 const idOf=k=>{if(!k)return null;if(CATM[k])return k;const x=CAT.find(c=>c.code===k);return x?x.id:null};
 // 組合：售價依各商品原價比例分給每一項，月報的銷售額才分得清楚
@@ -1073,9 +1087,18 @@ function renderSet(){
   // 常用 4×4
   $("#favStoreName").textContent=SNAME[s];
   $("#codeList").innerHTML=COMBO.map(c=>`<option value="${esc(c.code)}">組合：${esc(c.name)}</option>`).join("")+CAT.map(x=>`<option value="${esc(x.code)}">${esc(x.name)}</option>`).join("");
-  const fav=FAV[s]||[],nm=k=>{const c=comboOf(k);if(c)return"組合："+c.name;const id=idOf(k);return id?iname(id):k?"找不到":"（空白）"};
+  const TB=tabsOf(s),ti=Math.min(NTAB-1,Math.max(0,tabSel)),fav=TB.tabs[ti].cells,nm=k=>{const c=comboOf(k);if(c)return"組合："+c.name;const id=idOf(k);return id?iname(id):k?"找不到":"（空白）"};
+  const saveTabs=()=>{TABS[s]=TB;return put("picks/tabs_"+s,TB)};
+  $("#tabPick").innerHTML=TB.tabs.map((x,i)=>`<button class="btn${i===ti?" primary":""}" data-tab="${i}" style="min-width:64px">${i+1}${x.name?"・"+esc(x.name):""}${tabUsed(x)?"":' <small style="opacity:.6">(空)</small>'}</button>`).join("");
+  $("#tabPick").querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tabSel=+b.dataset.tab;renderSet()});
+  $("#tabName").value=TB.tabs[ti].name;$("#tabName").onchange=()=>{TB.tabs[ti].name=$("#tabName").value.trim();saveTabs();renderSet()};
+  $("#tabHide").checked=TB.hideCat;$("#tabHide").onchange=()=>{TB.hideCat=$("#tabHide").checked;saveTabs();toast(TB.hideCat?"收銀畫面只顯示自訂分頁":"收銀畫面也顯示自動分類")};
+  {const b=$("#tabClear");let armed=false;b.onclick=()=>{if(!armed){armed=true;b.textContent="再按一次確認清空";return}TB.tabs[ti]={name:"",cells:Array(16).fill("")};saveTabs();renderSet()}}
+  {const b=$("#tabCopy");let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次：蓋掉其他 3 間門市的分頁";return}
+    for(const [k] of STORES)if(k!==s){TABS[k]=JSON.parse(JSON.stringify(TB));await put("picks/tabs_"+k,TABS[k])}toast("已複製到其他門市");renderSet()}}
   $("#favGrid").innerHTML=Array.from({length:16},(_,i)=>`<label>第 ${i+1} 格<input type="text" list="codeList" value="${esc(fav[i]||"")}" data-fav="${i}" autocomplete="off"><span>${esc(nm(fav[i]||""))}</span></label>`).join("");
-  $("#favGrid").querySelectorAll("[data-fav]").forEach(i=>i.onchange=()=>{const f=Array.from({length:16},(_,k)=>(FAV[s]||[])[k]||"");f[+i.dataset.fav]=i.value.trim();FAV[s]=f;put("picks/fav_"+s,f).then(()=>{});i.nextElementSibling.textContent=nm(i.value.trim())});
+  $("#favGrid").querySelectorAll("[data-fav]").forEach(i=>i.onchange=()=>{TB.tabs[ti].cells[+i.dataset.fav]=i.value.trim();saveTabs();i.nextElementSibling.textContent=nm(i.value.trim());
+    if(!TB.tabs[ti].name)toast("記得幫這組取名字，收銀畫面才會出現")});
   // 組合優惠
   const partsTxt=c=>(c.parts||[]).map(p=>(CATM[p.id]?CATM[p.id].code:p.id)+"*"+p.qty).join(", ");
   $("#cbBody").innerHTML=COMBO.map((c,i)=>`<tr data-i="${i}"><td class="l"><b>${esc(c.code)}</b></td><td class="l"><input type="text" value="${esc(c.name)}" data-k="name" style="width:130px"></td><td><input type="number" value="${c.price}" data-k="price" style="width:70px;text-align:right"></td><td class="l" style="white-space:normal"><input type="text" value="${esc(partsTxt(c))}" data-k="parts" placeholder="103008-003*2" style="width:190px"><br><small style="color:var(--muted)">${(c.parts||[]).map(p=>esc(iname(p.id))+"×"+p.qty).join("、")||"還沒有內容"}</small></td><td><button class="btn" data-cbdel="${i}">刪除</button></td></tr>`).join("")||`<tr><td colspan="5" style="text-align:center">還沒有組合</td></tr>`;
