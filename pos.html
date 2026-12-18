@@ -83,7 +83,10 @@ main{padding-block:10px 40px}
 .tile{border:0;border-radius:4px;background:var(--tile);color:var(--tile-fg);min-height:62px;padding:6px 4px;font-weight:700;font-size:.86rem;line-height:1.25;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px}
 .tile.blank{background:var(--bg);border:1px dashed var(--line);color:var(--muted);cursor:default}
 .tile.combo{background:var(--tab);color:#fff}
-.favgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.favgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+@media (max-width:700px){.favgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.grid.cols6,#grid.cols6{grid-template-columns:repeat(6,minmax(0,1fr))}
+.grid.cols6 .tile{font-size:.8rem;padding:4px 2px}
 .favgrid label{display:flex;flex-direction:column;gap:2px;font-size:.75rem;color:var(--muted);min-width:0}
 .favgrid input{width:100%;min-width:0;font-size:.9rem;color:var(--fg)}
 .favgrid span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
@@ -394,7 +397,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 
         
     </div></details>
-    <details class="fold" data-fold="自訂分頁"><summary>自訂分頁 10 組 4×4（<span id="favStoreName"></span>）</summary><div class="foldbody">
+    <details class="fold" data-fold="自訂分頁"><summary>自訂分頁 10 組 6×4（<span id="favStoreName"></span>）</summary><div class="foldbody">
         <p class="hint">先點上面 1～10 選一組，取名字（例：茶葉、茶包、果乾），再在格子輸入料號（例：103008-003）或組合代碼（例：G01）。收銀畫面會照這個順序和位置排；有名字又有填格子的組才會出現。同一個商品可以放在好幾組。</p>
         <div class="row" id="tabPick" style="flex-wrap:wrap;gap:4px"></div>
         <div class="row" style="margin:8px 0"><label style="flex:1 1 200px">這組的名字 <input type="text" id="tabName" maxlength="12" placeholder="例：茶包"></label>
@@ -477,7 +480,7 @@ let CAT=[],CATM={};     // 商品
 let PICKS={};           // {store:[id]}
 let FREE={};            // 免稅品項 {id:true}，存在 jxc/pos/picks/_tax
 let FAV={};             // 舊版常用 4×4：{store:[16 格]}，存在 jxc/pos/picks/fav_<門市>（沒有自訂分頁時當第 1 組）
-let TABS={};            // 自訂分頁：{store:{tabs:[10 組 {name,cells:[16]}],hideCat}}，存在 jxc/pos/picks/tabs_<門市>
+let TABS={};            // 自訂分頁：{store:{tabs:[10 組 {name,cells:[24]}],hideCat}（橫 6 × 直 4）}，存在 jxc/pos/picks/tabs_<門市>
 let OPT={};             // 選項 jxc/pos/picks/_opt：{inv:true 使用發票}
 const INV=()=>!!OPT.inv;
 let COMBO=[];           // 組合優惠 [{code,name,price,parts:[{id,qty}]}]，存在 jxc/pos/picks/_combo
@@ -769,16 +772,17 @@ function renderPos(){
       return `<button class="tile combo${q<=2?" low":""}" data-id="${esc(c.code)}">${esc(c.name)}<small>組合 $${c.price}・可賣 ${isFinite(q)?q:0}</small></button>`}
     const id=idOf(k);if(!id)return k?`<div class="tile blank">${esc(k)}<small>找不到料號</small></div>`:`<div class="tile blank"></div>`;
     const q=stockOf(posStore,id),p=CATM[id].price;return `<button class="tile${q<=2?" low":""}" data-id="${esc(id)}">${esc(iname(id))}<small>${p?"$"+p:"未定價"}・庫存 ${q}</small></button>`};
+  $("#grid").classList.toggle("cols6",cat.startsWith("t:"));
   if(cat.startsWith("t:")){const f=TB.tabs[+cat.slice(2)].cells;
-    $("#grid").innerHTML=f.some(Boolean)?Array.from({length:16},(_,i)=>tile(f[i]||"")).join(""):`<div class="empty" style="grid-column:1/-1">還沒設定分頁格子，${isStaff()?"請到「設定 → 自訂分頁」輸入料號或組合代碼":"請管理者到設定輸入"}。</div>`}
+    $("#grid").innerHTML=f.some(Boolean)?Array.from({length:NCELL},(_,i)=>tile(f[i]||"")).join(""):`<div class="empty" style="grid-column:1/-1">還沒設定分頁格子，${isStaff()?"請到「設定 → 自訂分頁」輸入料號或組合代碼":"請管理者到設定輸入"}。</div>`}
   else $("#grid").innerHTML=CAT.filter(x=>x.cat===cat.slice(2)&&shown.has(x.id)).map(x=>tile(x.code||x.id)).join("")||`<div class="empty" style="grid-column:1/-1">這個分類沒有勾選的商品</div>`;
   $("#grid").querySelectorAll(".tile").forEach(b=>b.onclick=()=>addItem(b.dataset.id));
   renderCart();
 }
 // 自訂分頁：10 組、每組 4×4；還沒設定過就把舊的「常用」當第 1 組
-const NTAB=10;
-function tabsOf(s){const t=TABS[s];const out=Array.from({length:NTAB},(_,i)=>{const x=t&&t.tabs&&t.tabs[i]||{};return {name:String(x.name||""),cells:Array.from({length:16},(_,k)=>(x.cells||[])[k]||"")}});
-  if(!t){out[0].name="常用";out[0].cells=Array.from({length:16},(_,k)=>(FAV[s]||[])[k]||"")}return {tabs:out,hideCat:!!(t&&t.hideCat)}}
+const NTAB=10,NCELL=24;
+function tabsOf(s){const t=TABS[s];const out=Array.from({length:NTAB},(_,i)=>{const x=t&&t.tabs&&t.tabs[i]||{};return {name:String(x.name||""),cells:Array.from({length:NCELL},(_,k)=>(x.cells||[])[k]||"")}});
+  if(!t){out[0].name="常用";out[0].cells=Array.from({length:NCELL},(_,k)=>(FAV[s]||[])[k]||"")}return {tabs:out,hideCat:!!(t&&t.hideCat)}}
 const tabUsed=x=>x.name.trim()&&x.cells.some(Boolean);
 const comboOf=k=>k&&COMBO.find(c=>c.code===k&&c.parts&&c.parts.length);
 const idOf=k=>{if(!k)return null;if(CATM[k])return k;const x=CAT.find(c=>c.code===k);return x?x.id:null};
@@ -1093,10 +1097,10 @@ function renderSet(){
   $("#tabPick").querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tabSel=+b.dataset.tab;renderSet()});
   $("#tabName").value=TB.tabs[ti].name;$("#tabName").onchange=()=>{TB.tabs[ti].name=$("#tabName").value.trim();saveTabs();renderSet()};
   $("#tabHide").checked=TB.hideCat;$("#tabHide").onchange=()=>{TB.hideCat=$("#tabHide").checked;saveTabs();toast(TB.hideCat?"收銀畫面只顯示自訂分頁":"收銀畫面也顯示自動分類")};
-  {const b=$("#tabClear");let armed=false;b.onclick=()=>{if(!armed){armed=true;b.textContent="再按一次確認清空";return}TB.tabs[ti]={name:"",cells:Array(16).fill("")};saveTabs();renderSet()}}
+  {const b=$("#tabClear");let armed=false;b.onclick=()=>{if(!armed){armed=true;b.textContent="再按一次確認清空";return}TB.tabs[ti]={name:"",cells:Array(NCELL).fill("")};saveTabs();renderSet()}}
   {const b=$("#tabCopy");let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次：蓋掉其他 3 間門市的分頁";return}
     for(const [k] of STORES)if(k!==s){TABS[k]=JSON.parse(JSON.stringify(TB));await put("picks/tabs_"+k,TABS[k])}toast("已複製到其他門市");renderSet()}}
-  $("#favGrid").innerHTML=Array.from({length:16},(_,i)=>`<label>第 ${i+1} 格<input type="text" list="codeList" value="${esc(fav[i]||"")}" data-fav="${i}" autocomplete="off"><span>${esc(nm(fav[i]||""))}</span></label>`).join("");
+  $("#favGrid").innerHTML=Array.from({length:NCELL},(_,i)=>`<label>第 ${i+1} 格<input type="text" list="codeList" value="${esc(fav[i]||"")}" data-fav="${i}" autocomplete="off"><span>${esc(nm(fav[i]||""))}</span></label>`).join("");
   $("#favGrid").querySelectorAll("[data-fav]").forEach(i=>i.onchange=()=>{TB.tabs[ti].cells[+i.dataset.fav]=i.value.trim();saveTabs();i.nextElementSibling.textContent=nm(i.value.trim());
     if(!TB.tabs[ti].name)toast("記得幫這組取名字，收銀畫面才會出現")});
   // 組合優惠
