@@ -167,7 +167,7 @@ input,select{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);bo
 .paper .rcpt td{padding:.2em .45em}
 .paper.combo .rcpt .rt{font-size:1.6em}
 .paper.combo .meta{gap:2px 20px}
-.paper .bank{border:1px solid var(--paper-ink);padding:4px 10px;white-space:pre-wrap;line-height:1.5}
+.paper .bank{text-align:center}.paper .bank img{max-height:42mm;max-width:100%;object-fit:contain}
 .rcpt-label{max-width:794px;margin:18px auto 8px;color:#fff;font-size:14px}
 .paper.rcpt{aspect-ratio:auto;padding:4% 5%;gap:0;font-size:clamp(10px,1.6vw,13px)}
 .rcpt table{border-collapse:collapse;width:100%}
@@ -471,7 +471,7 @@ async function connect(){
       got.add(k);rebuild(k);onData();
     },fail);
   }
-  ['receipt','owner'].forEach(k=>db.doc('stamps/'+k).onSnapshot(snap=>{const d=snap.exists&&snap.data();if(d&&d.src)STAMPS[k]=d.src;else delete STAMPS[k];if(ready)scheduleRender()},()=>{}));
+  ['receipt','owner','bank'].forEach(k=>db.doc('stamps/'+k).onSnapshot(snap=>{const d=snap.exists&&snap.data();if(d&&d.src)STAMPS[k]=d.src;else delete STAMPS[k];if(ready)scheduleRender()},()=>{}));
   db.doc('erp/meta').onSnapshot(snap=>{
     metaData=snap.exists?snap.data():null;
     if(!pend.has('erp/meta')&&!inflight.has('erp/meta')){if(snap.exists)shadow.set('erp/meta',canon(metaData));rebuildMeta()}
@@ -1196,7 +1196,7 @@ function paperHTML(d,quote){
     ${d.custom?`<div style="white-space:pre-wrap"><b>客訂說明：</b>${esc(d.spec||'')}</div>`:''}
     ${combo?'':'<div class="grow"></div>'}
     <div class="sign">${k.sign.map(s=>`<div>${s}</div>`).join('')}</div>
-    ${combo?`<div class="grow"></div>${S.bank?`<div class="bank">${esc(S.bank)}</div>`:''}<div class="cut"><span>✂ 收據</span></div>${receiptHTML(d)}`:'<div class="foot">本單由系統自動產生</div>'}</div>`;
+    ${combo?`<div class="grow"></div>${STAMPS.bank?`<div class="bank"><img src="${STAMPS.bank}" alt="匯款帳號"></div>`:''}<div class="cut"><span>✂ 收據</span></div>${receiptHTML(d)}`:'<div class="foot">本單由系統自動產生</div>'}</div>`;
 }
 function progHTML(d){const F=flowOf(d);if(!F)return '';const n=stepN(d);
   const label=n>=F.length?F[F.length-1].done:F[n-1]?F[n-1].done:'未開始';
@@ -1733,9 +1733,9 @@ function permHTML(){
     <p class="hint">舊系統的資料放在資料庫的 erp/，目前任何人都讀得到、改得到。按下面的按鈕會：① 下載一份備份檔到這台電腦；② 在需要登入的雲端也存一份（jxc/oldErpBackup）；③ 刪除公開的 erp/。本系統的資料不受影響。</p>
     <div class="row"><button type="button" class="btn danger" id="oldErpDel">備份並刪除舊系統資料</button><span class="hint" id="oldErpMsg"></span></div></section>`:''}
   <section class="panel" id="stampPanel">
-    <p class="sub" style="margin:0">收據印章</p>
-    <p class="hint">上傳後，每張收據都會自動印上。印章只存在需要登入的雲端資料裡，不會放在公開的網站檔案中。建議用去背的 PNG 圖檔。</p>
-    <div class="row" style="gap:24px;flex-wrap:wrap">${[['receipt','收據專用章'],['owner','負責人章']].map(([k,t])=>`<div style="display:flex;flex-direction:column;gap:6px"><b>${t}</b>${STAMPS[k]?`<img class="stamp-prev" src="${STAMPS[k]}" alt="${t}">`:'<div class="stamp-prev hint" style="display:grid;place-items:center">尚未上傳</div>'}<label class="btn small">選擇圖檔<input type="file" accept="image/*" data-stamp="${k}" hidden></label>${STAMPS[k]?`<button type="button" class="link" data-rmstamp="${k}">移除</button>`:''}</div>`).join('')}</div>
+    <p class="sub" style="margin:0">收據印章與匯款帳號</p>
+    <p class="hint">上傳後，每張收據都會自動印上；匯款帳號圖片會印在銷貨單和收據之間（收據大小不變）。印章只存在需要登入的雲端資料裡，不會放在公開的網站檔案中。建議用去背的 PNG 圖檔。</p>
+    <div class="row" style="gap:24px;flex-wrap:wrap">${[['receipt','收據專用章'],['owner','負責人章'],['bank','匯款帳號（存摺封面）']].map(([k,t])=>`<div style="display:flex;flex-direction:column;gap:6px"><b>${t}</b>${STAMPS[k]?`<img class="stamp-prev" src="${STAMPS[k]}" alt="${t}">`:'<div class="stamp-prev hint" style="display:grid;place-items:center">尚未上傳</div>'}<label class="btn small">選擇圖檔<input type="file" accept="image/*" data-stamp="${k}" hidden></label>${STAMPS[k]?`<button type="button" class="link" data-rmstamp="${k}">移除</button>`:''}</div>`).join('')}</div>
   </section>
   <form class="panel" id="pinForm">
     <p class="sub">${S.perm.pin?'更改管理者密碼':'設定管理者密碼'}</p>
@@ -1751,12 +1751,6 @@ function permHTML(){
     <div class="grid-f"><label class="f">新密碼<input id="spin1" type="password" autocomplete="new-password"></label><label class="f">再輸入一次<input id="spin2" type="password" autocomplete="new-password"></label></div>
     <p class="err" id="spinErr"></p>
     <div><button type="submit" class="btn primary">存檔密碼</button></div>
-  </form>
-  <form class="panel" id="bankForm">
-    <p class="sub">銷貨單上的匯款帳號</p>
-    <p class="hint">會印在銷貨單和收據之間，收據大小不變。資料存在資料庫，不會放進公開的網站程式碼。空白就不印。</p>
-    <textarea id="bankText" rows="3" style="font:inherit;width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px" placeholder="匯款帳號：銀行（代號）分行　戶名　帳號">${esc(S.bank||'')}</textarea>
-    <div><button type="submit" class="btn primary">存檔</button></div>
   </form>
   <section class="panel"><p class="sub" style="margin:0">匯入單據檔</p><p class="hint">補登舊系統的單據用（例如「銷貨補登-*.json」）。單號已經存在的會跳過，不會重複。</p>
     <div class="row"><button type="button" class="btn" id="docImpBtn">選擇檔案並匯入</button><input type="file" id="docImpFile" accept=".json,application/json" hidden></div></section>
@@ -1801,11 +1795,11 @@ document.addEventListener('click',e=>{if(e.target.id!=='auDel'||role!=='admin')r
   S.audit=S.audit.filter(g=>!ks.has(g._k));save();render();toast('已刪除 '+gone.length+' 筆修改紀錄')});
 // 收據印章存在雲端 jxc/stamps，不放進備份檔與公開的網站檔案。
 function stampImg(f){return new Promise((ok,bad)=>{const r=new FileReader();r.onerror=bad;r.onload=()=>{const im=new Image();im.onerror=bad;im.onload=()=>{
-  const k=Math.min(1,360/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
-  c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/png'))};im.src=r.result};r.readAsDataURL(f)})}
+  const k=Math.min(1,(f.bank?900:360)/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+  c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(f.bank?c.toDataURL('image/jpeg',0.85):c.toDataURL('image/png'))};im.src=r.result};r.readAsDataURL(f)})}
 document.addEventListener('change',async e=>{const k=e.target.dataset&&e.target.dataset.stamp;if(!k||!e.target.files[0])return;
   if(role!=='admin')return;
-  try{const src=await stampImg(e.target.files[0]);await db.doc('stamps/'+k).set({src});STAMPS[k]=src;toast('已上傳印章');render()}catch(err){toast('印章上傳失敗，請換一個圖檔再試')}});
+  try{const fl=e.target.files[0];fl.bank=k==='bank';const src=await stampImg(fl);await db.doc('stamps/'+k).set({src});STAMPS[k]=src;toast(k==='bank'?'已上傳匯款帳號圖片':'已上傳印章');render()}catch(err){toast('印章上傳失敗，請換一個圖檔再試')}});
 document.addEventListener('click',async e=>{const k=e.target.dataset&&e.target.dataset.rmstamp;if(!k)return;
   if(!confirm('確定移除這個印章？'))return;try{await db.doc('stamps/'+k).delete();delete STAMPS[k];render()}catch(err){toast('移除失敗')}});
 async function loadMembers(){
@@ -1824,7 +1818,6 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='memberForm')retur
   try{await jxcAuth.addMember(em);$('#memberEmail').value='';toast('已加入 '+em);loadMembers()}catch(err){toast('加入失敗：只有擁有者可以修改名單')}});
 document.addEventListener('submit',e=>{
   if(e.target.id==='permForm'){e.preventDefault();if(role!=='admin')return;PERMS.forEach(([k])=>S.perm.staff[k]=$('#pm-'+k).checked);save();toast('已存檔權限');return}
-  if(e.target.id==='bankForm'){e.preventDefault();if(role!=='admin')return;S.bank=$('#bankText').value.trim();save();render();toast(S.bank?'已存檔匯款帳號':'已清除匯款帳號');return}
   if(e.target.id==='spinForm'){e.preventDefault();if(role!=='admin')return;const a=$('#spin1').value,b=$('#spin2').value;
     if(!a){$('#spinErr').textContent='請輸入密碼。';return}if(a!==b){$('#spinErr').textContent='兩次輸入的密碼不一樣。';return}
     if(hashPw(a)===S.perm.pin){$('#spinErr').textContent='請不要跟管理者密碼一樣。';return}
