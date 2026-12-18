@@ -983,7 +983,8 @@ function posWatch(){if(!window.jxcPos||posWatch.on)return;posWatch.on=true;
       const F=flowOf(d);while(stepN(d)<F.length){d.steps.push({at:r.recvDate||today(),by:(r.by||'門市')+'（POS 確認收貨）'});ch=true}});
     S.docs.forEach(d=>{if(!(d.kind==='SO'&&d.xfer)||flowDone(d))return;const to=posKey(d.party);if(!to)return;const r=byDoc.get(d.no);
       if(!r||(r.status==='待收'&&(r.shipped!==(stepN(d)>=3)||r.store!==to)))jxcPos.set(`stores/${to}/receipts/x${pid(d.no)}`,posReceipt(d)).catch(()=>{})});
-    list.forEach(r=>{if(r.doc&&r.status==='待收'&&!S.docs.some(d=>d.no===r.doc&&d.xfer))jxcPos.remove(`stores/${r.store}/receipts/${r.id}`).catch(()=>{})});
+    // 進銷存這邊已經做完（含舊單結案）的調撥，POS 的待收貨也拿掉
+    list.forEach(r=>{if(r.doc&&r.status==='待收'&&!S.docs.some(d=>d.no===r.doc&&d.xfer&&!flowDone(d)))jxcPos.remove(`stores/${r.store}/receipts/${r.id}`).catch(()=>{})});
     if(ch){save();scheduleRender()}})}
 // 以前打過的同一間門市不同寫法（例如「國道門市」）不再另外列出，只留一個正式名稱
 // 門市名稱以顧客資料 O-00000000-001～004 的名稱為準（例如 002 南投國道休息站），沒有才用預設名稱
@@ -1292,6 +1293,7 @@ $('#overlay').addEventListener('click',async e=>{
     if(un>0.004){(d.pays=d.pays||[]).push({at:d.date,amt:un,method:'其他',by:'舊單結案',step:true,old:true});d.paid=amount(d)}
     const entry={at:new Date().toLocaleString('zh-TW',{hour12:false}),by:'管理者',reason:'舊單結案',changes:['補完：'+left+(d.noStock?'（不影響庫存）':'')+(un>0.004?'；'+(d.kind==='PO'?'付':'收')+'清 '+money(un):'')]};
     (d.log=d.log||[]).push(entry);S.audit.unshift({no:d.no,action:'修改',...entry});
+    if(d.xfer&&window.jxcPos){const to=posKey(d.party),k=pid(d.no);if(to)jxcPos.get(`stores/${to}/receipts/x${k}`).then(r=>{if(r&&r.status==='待收')return jxcPos.remove(`stores/${to}/receipts/x${k}`)}).catch(()=>{})}
     save();render();openDoc(d.no);toast(d.no+' 已結案');return}
   if(e.target.id==='stBack'){if(stepN(d)>1&&can('back')){const f=flowOf(d)[stepN(d)-1];{const st=d.steps.pop();if(st.prevPaid!=null||st.hadPaid===false){if(st.hadPaid===false)delete d.paid;else d.paid=st.prevPaid;if(d.pays&&d.pays.length&&d.pays[d.pays.length-1].step)d.pays.pop()}
         if(f.k==='recv')d.lines.forEach(l=>delete l.acc);if(d.noStock&&stepN(d)<STOCK_AT[d.kind])delete d.noStock;if(d.xfer&&f.k==='ship')posUnship(d)}save();render();openDoc(d.no);toast('已退回，取消「'+f.t+'」')}return}
