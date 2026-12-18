@@ -344,7 +344,8 @@ const flowDone=d=>!flowOf(d)||stepN(d)>=flowOf(d).length;
 // 清單的進行中／已完成：外展單看有沒有登記歸還，其他看流程。
 const docDone=d=>d.kind==='EX'?!!d.returned:flowDone(d);
 const hasStage=kind=>!!FLOW[kind]||kind==='EX';
-const counts=d=>!STOCK_AT[d.kind]||stepN(d)>=STOCK_AT[d.kind];
+// noStock：舊系統就做完、轉系統時才補結案的單，庫存已經在盤點裡，不再加減
+const counts=d=>!d.noStock&&(!STOCK_AT[d.kind]||stepN(d)>=STOCK_AT[d.kind]);
 const SVC_NET='網購（蝦皮／官網／7-11）',oldNet=v=>/^\s*網購/.test(v||'')&&v!==SVC_NET;
 function migrate(){(S.customers||[]).forEach(c=>{if(oldNet(c.svc))c.svc=SVC_NET});S.docs.forEach(d=>{if(!FLOW[d.kind]||d.steps)return;const F=FLOW[d.kind];
   d.steps=F.map(()=>({at:d.date,by:''}));if(d.kind==='SO'&&(d.paid||0)<amount(d))d.steps.pop()})}
@@ -1215,6 +1216,7 @@ function flowPanel(d){
     </div>
     <div class="row"><button type="button" class="btn primary" id="stNext">確認「${nx.t}」</button>
     ${nx.k==='recv'?'<span class="hint">確認後，驗收數量會加進庫存，付款金額也照驗收數量計算。</span>':''}${nx.k==='ship'?'<span class="hint">確認出貨後，數量才會從庫存扣掉。</span>':''}${nx.k==='pay'&&d.kind==='SO'?'<span class="hint">確認收款會把未收金額記成已收；部分收款請用下面的「登記收款」。</span>':''}${nx.k==='pay'&&d.kind==='PO'?'<span class="hint">確認付款會把未付金額記成已付；部分付款請用下面的「登記付款」。</span>':''}</div>`}
+  if(n<F.length&&role==='admin')html+=`<div><button type="button" class="link" id="oldClose">舊單結案：剩下的步驟一次補完（日期用開單日 ${esc(d.date)}，不影響庫存）</button></div>`;
   if(n>1&&can('back'))html+=`<div><button type="button" class="link" id="stBack">退回上一步（${F[n-1].t}）</button></div>`;
   return html;
 }
@@ -1282,8 +1284,17 @@ $('#overlay').addEventListener('click',async e=>{
       const fw=feeVal('st'),rest=amount(d)-pd;(d.pays=d.pays||[]).push({at:st.at,amt:rest-fw.fee-fw.wire,method:pm,by:st.by,step:true,...fw.rec});d.paid=amount(d)}
     if(d.xfer&&nx.k==='ship')posShip(d);
     const ap=autoPay(d,by0);save();render();openDoc(d.no);toast(d.no+' '+nx.done+(ap?'，款項已'+(d.kind==='PO'?'付':'收')+'清，付款步驟自動完成':'')+(nx.k==='ship'&&!d.xfer?'，記得列印出貨單＋收據隨貨附上':''));return}
+  if(e.target.id==='oldClose'){if(role!=='admin')return;const F=flowOf(d),n0=stepN(d);if(n0>=F.length)return;
+    const left=F.slice(n0).map(f=>f.t).join('、'),hasPay=F.slice(n0).some(f=>f.k==='pay')&&(d.kind==='PO'||d.kind==='SO'&&!d.xfer),un=hasPay?amount(d)-paidOf(d):0;
+    if(!confirm('把 '+d.no+' 剩下的「'+left+'」一次補完？\n日期都用開單日 '+d.date+'，經手人記「舊單結案」。'+(STOCK_AT[d.kind]&&n0<STOCK_AT[d.kind]?'\n這張單不會再加減庫存（盤點已經算進去了）。':'')+(un>0.004?'\n未'+(d.kind==='PO'?'付':'收')+' '+money(un)+' 會記成已'+(d.kind==='PO'?'付':'收')+'清。':'')))return;
+    if(STOCK_AT[d.kind]&&n0<STOCK_AT[d.kind])d.noStock=true;
+    F.slice(n0).forEach(f=>d.steps.push({at:d.date,by:'舊單結案',old:true}));
+    if(un>0.004){(d.pays=d.pays||[]).push({at:d.date,amt:un,method:'其他',by:'舊單結案',step:true,old:true});d.paid=amount(d)}
+    const entry={at:new Date().toLocaleString('zh-TW',{hour12:false}),by:'管理者',reason:'舊單結案',changes:['補完：'+left+(d.noStock?'（不影響庫存）':'')+(un>0.004?'；'+(d.kind==='PO'?'付':'收')+'清 '+money(un):'')]};
+    (d.log=d.log||[]).push(entry);S.audit.unshift({no:d.no,action:'修改',...entry});
+    save();render();openDoc(d.no);toast(d.no+' 已結案');return}
   if(e.target.id==='stBack'){if(stepN(d)>1&&can('back')){const f=flowOf(d)[stepN(d)-1];{const st=d.steps.pop();if(st.prevPaid!=null||st.hadPaid===false){if(st.hadPaid===false)delete d.paid;else d.paid=st.prevPaid;if(d.pays&&d.pays.length&&d.pays[d.pays.length-1].step)d.pays.pop()}
-        if(f.k==='recv')d.lines.forEach(l=>delete l.acc);if(d.xfer&&f.k==='ship')posUnship(d)}save();render();openDoc(d.no);toast('已退回，取消「'+f.t+'」')}return}
+        if(f.k==='recv')d.lines.forEach(l=>delete l.acc);if(d.noStock&&stepN(d)<STOCK_AT[d.kind])delete d.noStock;if(d.xfer&&f.k==='ship')posUnship(d)}save();render();openDoc(d.no);toast('已退回，取消「'+f.t+'」')}return}
   if(e.target.id==='saveRet'){if(role==='admin'){const ch=[];document.querySelectorAll('.outq').forEach((inp,i)=>{const l=d.lines[i],v=Math.max(0,+inp.value||0);if(l&&v!==l.qty){ch.push(lname(l)+' 帶出：'+fmt(l.qty)+' → '+fmt(v));l.qty=v}});
       if(ch.length){const entry={at:new Date().toLocaleString('zh-TW',{hour12:false}),by:'管理者',reason:'歸還時調整帶出數量',changes:ch};(d.log=d.log||[]).push(entry);S.audit.unshift({no:d.no,action:'修改',...entry})}}
     document.querySelectorAll('.ret').forEach((inp,i)=>{d.lines[i].ret=Math.max(0,Math.min(d.lines[i].qty,+inp.value||0));d.lines[i].price=+$('#prc-'+i).value||0});d.donation=+$('#donIn').value||0;document.querySelectorAll('.eqb').forEach(c=>{const q=d.equip[+c.dataset.i];if(q){if(c.checked)q.back=true;else delete q.back}});d.returned=true;save();render();openDoc(d.no);toast('已登記歸還');return}
