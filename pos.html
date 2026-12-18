@@ -83,10 +83,8 @@ main{padding-block:10px 40px}
 .tile{border:0;border-radius:4px;background:var(--tile);color:var(--tile-fg);min-height:62px;padding:6px 4px;font-weight:700;font-size:.86rem;line-height:1.25;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px}
 .tile.blank{background:var(--bg);border:1px dashed var(--line);color:var(--muted);cursor:default}
 .tile.combo{background:var(--tab);color:#fff}
-.favgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
-@media (max-width:700px){.favgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.grid.cols6,#grid.cols6{grid-template-columns:repeat(6,minmax(0,1fr))}
-.grid.cols6 .tile{font-size:.8rem;padding:4px 2px}
+.favgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#grid.cols4{grid-template-columns:repeat(4,minmax(0,1fr));overflow-y:auto;-webkit-overflow-scrolling:touch}
 .favgrid label{display:flex;flex-direction:column;gap:2px;font-size:.75rem;color:var(--muted);min-width:0}
 .favgrid input{width:100%;min-width:0;font-size:.9rem;color:var(--fg)}
 .favgrid span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
@@ -397,7 +395,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 
         
     </div></details>
-    <details class="fold" data-fold="自訂分頁"><summary>自訂分頁 10 組 6×4（<span id="favStoreName"></span>）</summary><div class="foldbody">
+    <details class="fold" data-fold="自訂分頁"><summary>自訂分頁 10 組 4×6（<span id="favStoreName"></span>）</summary><div class="foldbody">
         <p class="hint">先點上面 1～10 選一組，取名字（例：茶葉、茶包、果乾），再在格子輸入料號（例：103008-003）或組合代碼（例：G01）。收銀畫面會照這個順序和位置排；有名字又有填格子的組才會出現。同一個商品可以放在好幾組。</p>
         <div class="row" id="tabPick" style="flex-wrap:wrap;gap:4px"></div>
         <div class="row" style="margin:8px 0"><label style="flex:1 1 200px">這組的名字 <input type="text" id="tabName" maxlength="12" placeholder="例：茶包"></label>
@@ -480,7 +478,7 @@ let CAT=[],CATM={};     // 商品
 let PICKS={};           // {store:[id]}
 let FREE={};            // 免稅品項 {id:true}，存在 jxc/pos/picks/_tax
 let FAV={};             // 舊版常用 4×4：{store:[16 格]}，存在 jxc/pos/picks/fav_<門市>（沒有自訂分頁時當第 1 組）
-let TABS={};            // 自訂分頁：{store:{tabs:[10 組 {name,cells:[24]}],hideCat}（橫 6 × 直 4）}，存在 jxc/pos/picks/tabs_<門市>
+let TABS={};            // 自訂分頁：{store:{tabs:[10 組 {name,cells:[24]}],hideCat}（一排 4 格、共 6 排）}，存在 jxc/pos/picks/tabs_<門市>
 let OPT={};             // 選項 jxc/pos/picks/_opt：{inv:true 使用發票}
 const INV=()=>!!OPT.inv;
 let COMBO=[];           // 組合優惠 [{code,name,price,parts:[{id,qty}]}]，存在 jxc/pos/picks/_combo
@@ -772,7 +770,7 @@ function renderPos(){
       return `<button class="tile combo${q<=2?" low":""}" data-id="${esc(c.code)}">${esc(c.name)}<small>組合 $${c.price}・可賣 ${isFinite(q)?q:0}</small></button>`}
     const id=idOf(k);if(!id)return k?`<div class="tile blank">${esc(k)}<small>找不到料號</small></div>`:`<div class="tile blank"></div>`;
     const q=stockOf(posStore,id),p=CATM[id].price;return `<button class="tile${q<=2?" low":""}" data-id="${esc(id)}">${esc(iname(id))}<small>${p?"$"+p:"未定價"}・庫存 ${q}</small></button>`};
-  $("#grid").classList.toggle("cols6",cat.startsWith("t:"));
+  $("#grid").classList.toggle("cols4",cat.startsWith("t:"));
   if(cat.startsWith("t:")){const f=TB.tabs[+cat.slice(2)].cells;
     $("#grid").innerHTML=f.some(Boolean)?Array.from({length:NCELL},(_,i)=>tile(f[i]||"")).join(""):`<div class="empty" style="grid-column:1/-1">還沒設定分頁格子，${isStaff()?"請到「設定 → 自訂分頁」輸入料號或組合代碼":"請管理者到設定輸入"}。</div>`}
   else $("#grid").innerHTML=CAT.filter(x=>x.cat===cat.slice(2)&&shown.has(x.id)).map(x=>tile(x.code||x.id)).join("")||`<div class="empty" style="grid-column:1/-1">這個分類沒有勾選的商品</div>`;
