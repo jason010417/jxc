@@ -137,7 +137,7 @@ input,select{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);bo
 .paper .grow{flex:1}
 .paper .sign{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .paper .sign div{border:1px solid var(--paper-line);height:5.5em;padding:4px 6px;font-size:.9em;color:#555}
-.paper .sign.sign6{grid-template-columns:repeat(6,1fr);gap:6px}.paper .sign.sign6 div{height:4em}
+
 .paper h3 .copyl{display:block;font-size:.55em;letter-spacing:.1em;font-weight:400;color:#555;margin-top:2px}
 .paper.two{gap:8px}.paper.two .copy{display:flex;flex-direction:column;gap:8px}.paper.two .ph h3{font-size:1.4em}
 .paper .foot{font-size:.8em;color:#777;text-align:center}
@@ -152,7 +152,7 @@ input,select{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);bo
   .paper .grow{display:none}
   body{background:#fff}
   .paper.combo{min-height:272mm;font-size:9.5pt;gap:6px}
-  .paper.two{font-size:9pt;gap:4px}.paper.two th,.paper.two td{padding:2px 6px}.paper.two .copy{min-height:128mm;gap:5px}.paper.two .sign.sign6 div{height:3.2em}
+  .paper.two{font-size:9pt;gap:4px}.paper.two th,.paper.two td{padding:2px 6px}.paper.two .copy{min-height:128mm;gap:5px}.paper.two .sign div{height:2.6em}.paper.two .sign{gap:6px}
   .paper.combo .grow{display:block}
   .paper.combo th,.paper.combo td{padding:2px 6px}
   .paper.combo .rcpt{break-inside:avoid}
@@ -1168,12 +1168,12 @@ function openDoc(no){
   if(d.kind==='MO'&&d.src)action+=`<p class="hint">來源進貨單：<button type="button" class="link" data-openmo="${esc(d.src)}">${esc(d.src)}</button></p>`;
   $('#overlay').innerHTML=`<div class="sheetbar" data-no="${d.no}">
     <div class="row between"><b class="mono">${d.no}</b><div class="row">${can('edit')?'<button type="button" class="btn small" id="editDoc">修改這張單</button>':''}${can('del')?'<button type="button" class="btn danger small" id="delDoc">刪除這張單</button>':''}<button type="button" class="btn small" id="closeDoc">關閉</button></div></div>
-    ${d.custom?customPanel(d):''}${flowPanel(d)}${action}${logHTML(d)}<div class="row">${d.kind==='SO'&&!d.xfer?`<button type="button" class="btn" id="printInner" title="接單後內部備貨、送貨、對帳用，不含收據">列印內部管理單</button><button type="button" class="btn" id="printDoc" ${stepN(d)<3?'disabled title="按完「出貨」才能印給客人的出貨單＋收據"':''}>列印出貨單＋收據（給客人）</button><button type="button" class="btn" id="printQuote" title="同一張單改印成估價報價單，不含收據、已收未收">列印估價報價單</button>${stepN(d)<3?'<span class="hint">出貨單＋收據要按完「出貨」才能印。</span>':''}`:`<button type="button" class="btn" id="printDoc">列印${d.xfer?'調撥單（二聯）':''}／存成 PDF</button>`}<span class="hint">列印視窗選 A4、直向；要存 PDF 就在印表機選「另存為 PDF」。</span></div></div>${defaultPaper(d)}`;
+    ${d.custom?customPanel(d):''}${flowPanel(d)}${action}${logHTML(d)}<div class="row">${d.kind==='SO'&&!d.xfer?`<button type="button" class="btn" id="printInner" title="接單後內部備貨、送貨、對帳用，不含收據">列印內部管理單</button><button type="button" class="btn" id="printDoc" ${stepN(d)<2?'disabled title="按完「備貨完成」才能印給客人的出貨單＋收據"':''}>列印出貨單＋收據（給客人）</button><button type="button" class="btn" id="printQuote" title="同一張單改印成估價報價單，不含收據、已收未收">列印估價報價單</button>${stepN(d)<2?'<span class="hint">出貨單＋收據要按完「備貨完成」才能印。</span>':''}`:`<button type="button" class="btn" id="printDoc">列印${d.xfer?'調撥單（二聯）':''}／存成 PDF</button>`}<span class="hint">列印視窗選 A4、直向；要存 PDF 就在印表機選「另存為 PDF」。</span></div></div>${defaultPaper(d)}`;
   $('#overlay').hidden=false;document.body.style.overflow='hidden';
   if(d.custom)showPhotos(d);
 }
-// mode：預設＝給客人的出貨單＋收據（出貨後才能印，不印簽名欄）；'inner'＝接單後內部管理用；true/'quote'＝估價報價單。調撥單一律印二聯。
-const SIGN6=['備貨人','送貨人','收貨人','會計','出納','主管'];
+// mode：預設＝給客人的出貨單＋收據（備貨完成後才能印，不印簽名欄）；'inner'＝接單後內部管理用；true/'quote'＝估價報價單。調撥單一律印二聯。
+const SIGN6=[['備貨人','收貨人'],['送貨人','貨運單號'],['會計','出納','主管']];
 function paperHTML(d,mode){
   const quote=(mode===true||mode==='quote')&&d.kind==='SO'&&!d.xfer,inner=mode==='inner'&&d.kind==='SO'&&!d.xfer;
   const k=d.oem?{...KINDS.PO,name:'委外代工單',party:'代工廠商'}:quote?{...KINDS.SO,name:'估價報價單',sign:['報價人','客戶確認','主管']}:inner?{...KINDS.SO,name:'銷貨單（內部管理）',sign:SIGN6}:d.xfer?{...KINDS.SO,name:'調撥單',party:'調撥到',sign:SIGN6}:KINDS[d.kind];let head,rows,foot='';
@@ -1201,12 +1201,12 @@ function paperHTML(d,mode){
     ${d.oem&&d.oemSpec?`<div style="white-space:pre-wrap"><b>代工內容：</b>${esc(d.oemSpec)}</div>`:''}
     ${d.custom?`<div style="white-space:pre-wrap"><b>客訂說明：</b>${esc(d.spec||'')}</div>`:''}
     ${combo||d.xfer?'':'<div class="grow"></div>'}
-    ${combo?'':`<div class="sign${k.sign.length>3?' sign6':''}">${k.sign.map(s=>`<div>${s}</div>`).join('')}</div>`}
+    ${combo?'':Array.isArray(k.sign[0])?k.sign.map(r=>`<div class="sign" style="grid-template-columns:repeat(${r.length},1fr)">${r.map(s=>`<div>${s}${s==='貨運單號'&&d.ship&&d.ship.track?`<br><b style="color:var(--paper-ink)">${esc(d.ship.track)}</b>`:''}</div>`).join('')}</div>`).join(''):`<div class="sign">${k.sign.map(s=>`<div>${s}</div>`).join('')}</div>`}
     ${combo?`<div class="grow"></div>${STAMPS.bank?`<div class="bank"><img src="${STAMPS.bank}" alt="匯款帳號"></div>`:''}<div class="cut"><span>✂ 收據</span></div>${receiptHTML(d)}`:d.xfer?'':'<div class="foot">本單由系統自動產生</div>'}`;
   if(d.xfer)return `<div class="paper a4 two"><div class="copy">${body('第一聯　出貨方存查')}</div><div class="cut"><span>✂ 第二聯</span></div><div class="copy">${body('第二聯　收貨方收執')}</div></div>`;
   return `<div class="paper a4${combo?' combo':''}">${body('')}</div>`;
 }
-const defaultPaper=d=>d.kind==='SO'&&!d.xfer&&stepN(d)<3?paperHTML(d,'inner'):paperHTML(d);
+const defaultPaper=d=>d.kind==='SO'&&!d.xfer&&stepN(d)<2?paperHTML(d,'inner'):paperHTML(d);
 function progHTML(d){const F=flowOf(d);if(!F)return '';const n=stepN(d);
   const label=n>=F.length?F[F.length-1].done:F[n-1]?F[n-1].done:'未開始';
   return `<span class="prog">${F.map((f,i)=>`<i class="${i<n?'on':''}"></i>`).join('')}<span class="pill ${n>=F.length?'ok':'mid'}">${label}</span></span>${n<F.length?` <span class="hint">下一步：${F[n].t}</span>`:''}`}
@@ -1274,7 +1274,7 @@ function closeDoc(){$('#overlay').hidden=true;$('#overlay').innerHTML='';documen
 $('#overlay').addEventListener('click',async e=>{
   const bar=$('.sheetbar');const d=bar&&S.docs.find(x=>x.no===bar.dataset.no);
   if(e.target.id==='overlay'||e.target.id==='closeDoc'){closeDoc();return}
-  if(e.target.id==='printDoc'){if(d&&d.kind==='SO'&&!d.xfer){if(stepN(d)<3){toast('按完「出貨」才能印給客人的出貨單＋收據');return}const pp=$('#overlay .paper');if(pp){quoteMode='cust';pp.outerHTML=paperHTML(d)}}printTitle();window.print();return}
+  if(e.target.id==='printDoc'){if(d&&d.kind==='SO'&&!d.xfer){if(stepN(d)<2){toast('按完「備貨完成」才能印給客人的出貨單＋收據');return}const pp=$('#overlay .paper');if(pp){quoteMode='cust';pp.outerHTML=paperHTML(d)}}printTitle();window.print();return}
   if(e.target.id==='printInner'){const pp=$('#overlay .paper');if(!pp||!d)return;quoteMode='inner';pp.outerHTML=paperHTML(d,'inner');printTitle();window.print();return}
   if(e.target.id==='printPhotos'){const pp=$('#overlay .paper');if(!pp||!d)return;const list=await getPhotos(d.pk);quoteMode='photo';$('#overlay .paper').outerHTML=photoPaperHTML(d,list);
     await Promise.all([...document.querySelectorAll('#overlay .photosheet img')].map(im=>im.complete?0:new Promise(r=>{im.onload=im.onerror=r})));printTitle();window.print();return}
