@@ -1173,7 +1173,7 @@ function openDoc(no){
   if(d.custom)showPhotos(d);
 }
 // mode：預設＝給客人的出貨單＋收據（備貨完成後才能印，不印簽名欄）；'inner'＝接單後內部管理用；true/'quote'＝估價報價單。調撥單一律印二聯。
-const SIGN6=[['備貨人','收貨人'],['送貨人','貨運單號'],['會計','出納','主管']];
+const SIGN6=[['備貨人','出貨人','收貨人'],['送貨人','貨運單號'],['會計','出納','主管']];
 function paperHTML(d,mode){
   const quote=(mode===true||mode==='quote')&&d.kind==='SO'&&!d.xfer,inner=mode==='inner'&&d.kind==='SO'&&!d.xfer;
   const k=d.oem?{...KINDS.PO,name:'委外代工單',party:'代工廠商'}:quote?{...KINDS.SO,name:'估價報價單',sign:['報價人','客戶確認','主管']}:inner?{...KINDS.SO,name:'銷貨單（內部管理）',sign:SIGN6}:d.xfer?{...KINDS.SO,name:'調撥單',party:'調撥到',sign:SIGN6}:KINDS[d.kind];let head,rows,foot='';
@@ -1193,7 +1193,7 @@ function paperHTML(d,mode){
     foot=(d.fee?`<tr><td colspan="6">運費</td><td class="n">${fmt(d.fee)}</td></tr>`:'')+(d.discount?`<tr><td colspan="6">折扣</td><td class="n">${fmt(d.discount)}</td></tr>`:'')+`<tr><td colspan="6">合計</td><td class="n">${fmt(amount(d))}</td></tr>`;
     if(d.kind==='SO'&&!d.xfer&&!quote)foot+=`<tr><td colspan="6">已收</td><td class="n">${fmt(d.paid)}</td></tr><tr><td colspan="6">未收</td><td class="n">${fmt(amount(d)-(d.paid||0))}</td></tr>`;}
   const combo=d.kind==='SO'&&!d.xfer&&!quote&&!inner;
-  const body=lab=>`
+  const body=(lab,sg=k.sign)=>`
     <div class="ph"><div><div class="co"><b>${COMPANY.name}</b><br><span style="font-size:.85em;color:#555">${COMPANY.line}</span></div><h3>${k.name}${lab?`<small class="copyl">${lab}</small>`:''}</h3></div><div class="mono" style="color:var(--paper-ink)">${d.no}</div></div>
     <div class="meta">${d.kind==='EX'?`<div><span>${k.party}：</span>${esc(d.party)}</div><div><span>日期：</span>${d.date}</div>${d.ev&&(d.ev.link||d.ev.note)?`<div style="grid-column:1/-1;white-space:pre-wrap;word-break:break-all"><span>活動細節：</span>${esc([d.ev.link,d.ev.note].filter(Boolean).join('\n'))}</div>`:''}`:`<div><span>日期：</span>${d.date}</div>${d.xfer?`<div><span>調撥從：</span>${esc(d.from||WH)}</div>`:''}<div><span>${k.party}：</span>${esc(d.party)}</div>`}${d.arr?`<div><span>到貨期間：</span>${arrText(d)}</div>`:''}${d.taker?`<div><span>${TAKER[d.kind]||'開單人員'}：</span>${esc(d.taker)}</div>`:''}${d.pays&&d.pays.length?`<div><span>收款方式：</span>${esc([...new Set(d.pays.map(p=>p.method))].join('、'))}</div>`:''}${partyInfo(d)}${shipInfo(d)}</div>
     <table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody>${foot?`<tfoot>${foot}</tfoot>`:''}</table>
@@ -1201,9 +1201,9 @@ function paperHTML(d,mode){
     ${d.oem&&d.oemSpec?`<div style="white-space:pre-wrap"><b>代工內容：</b>${esc(d.oemSpec)}</div>`:''}
     ${d.custom?`<div style="white-space:pre-wrap"><b>客訂說明：</b>${esc(d.spec||'')}</div>`:''}
     ${combo||d.xfer?'':'<div class="grow"></div>'}
-    ${combo?'':Array.isArray(k.sign[0])?k.sign.map(r=>`<div class="sign" style="grid-template-columns:repeat(${r.length},1fr)">${r.map(s=>`<div>${s}${s==='貨運單號'&&d.ship&&d.ship.track?`<br><b style="color:var(--paper-ink)">${esc(d.ship.track)}</b>`:''}</div>`).join('')}</div>`).join(''):`<div class="sign">${k.sign.map(s=>`<div>${s}</div>`).join('')}</div>`}
+    ${combo?'':Array.isArray(sg[0])?sg.map(r=>`<div class="sign" style="grid-template-columns:repeat(${r.length},1fr)">${r.map(s=>`<div>${s}${s==='貨運單號'&&d.ship&&d.ship.track?`<br><b style="color:var(--paper-ink)">${esc(d.ship.track)}</b>`:''}</div>`).join('')}</div>`).join(''):`<div class="sign">${sg.map(s=>`<div>${s}</div>`).join('')}</div>`}
     ${combo?`<div class="grow"></div>${STAMPS.bank?`<div class="bank"><img src="${STAMPS.bank}" alt="匯款帳號"></div>`:''}<div class="cut"><span>✂ 收據</span></div>${receiptHTML(d)}`:d.xfer?'':'<div class="foot">本單由系統自動產生</div>'}`;
-  if(d.xfer)return `<div class="paper a4 two"><div class="copy">${body('第一聯　出貨方存查')}</div><div class="cut"><span>✂ 第二聯</span></div><div class="copy">${body('第二聯　收貨方收執')}</div></div>`;
+  if(d.xfer)return `<div class="paper a4 two"><div class="copy">${body('第一聯　出貨方存查')}</div><div class="cut"><span>✂ 第二聯</span></div><div class="copy">${body('第二聯　收貨方收執',[['收貨人']])}</div></div>`;
   return `<div class="paper a4${combo?' combo':''}">${body('')}</div>`;
 }
 const defaultPaper=d=>d.kind==='SO'&&!d.xfer&&stepN(d)<2?paperHTML(d,'inner'):paperHTML(d);
