@@ -281,6 +281,11 @@ let fdb=null,me='';
 const P=new Map(),D=new Map();let CUSTS=[];
 const KINDS={RC:{name:'收料單',sign:['送料人（客戶）','點收人','主管']},MO:{name:'生產單',sign:['作業人員','監督人員','主管']},DL:{name:'交貨單',sign:['交貨人','客戶簽收','主管']},BL:{name:'請款單',sign:['製表','主管','客戶簽收']}};
 const PAGES=[['batch','批次／對方料'],['RC','收料單'],['MO','生產單'],['DL','交貨單'],['BL','請款單'],['prod','代工商品設定']];
+// 修改權限：擁有者與「代工管理者」名單（jxc/oem/cfg）可以修改、刪除單據、改代工商品設定、盤點結批；其他同仁只能新增單據與列印
+let CFG={admins:[]},DEMO=false,demoStaff=false;
+const isOwner=()=>!DEMO&&me.toLowerCase()===OWNER;
+const isAdmin=()=>DEMO?!demoStaff:(isOwner()||(CFG.admins||[]).includes(me.toLowerCase()));
+const canPerm=()=>DEMO?!demoStaff:isOwner();
 let view={page:'batch',form:null,edit:null,cust:'',bst:'open',closing:null};
 const enc=d=>({j:JSON.stringify(d)});
 const dec=v=>{try{return v&&typeof v.j==='string'?JSON.parse(v.j):null}catch(e){return null}};
@@ -345,7 +350,7 @@ const saveProd=(p,msg)=>put('p',P,p.id,p,msg);
 function nextNo(kind,date){const pre=kind+'-'+(date||today()).replace(/-/g,'')+'-';let n=0;D.forEach((_,k)=>{if(k.startsWith(pre))n=Math.max(n,parseInt(k.slice(pre.length))||0)});return pre+pad(n+1)}
 
 /* ---------- 畫面 ---------- */
-function renderTabs(){$('#tabs').innerHTML=PAGES.map(([k,n])=>`<button type="button" data-tab="${k}" ${view.page===k?'aria-current="page"':''}>${n}</button>`).join('')}
+function renderTabs(){$('#tabs').innerHTML=PAGES.concat(canPerm()?[['perm','修改權限']]:[]).map(([k,n])=>`<button type="button" data-tab="${k}" ${view.page===k?'aria-current="page"':''}>${n}</button>`).join('')}
 function fillLists(){
   $('#dlCust').innerHTML=custs().map(x=>`<option value="${esc(x)}">`).join('');
   const m=new Set(),pp=new Set();P.forEach(p=>(p.bom||[]).forEach(b=>m.add(b.mat)));D.forEach(d=>{if(d.people)pp.add(d.people)});
@@ -357,6 +362,7 @@ function render(){
   const m=$('#main'),pg=view.page;
   if(pg==='prod')m.innerHTML=prodPage();
   else if(KINDS[pg])m.innerHTML=docPage(pg);
+  else if(pg==='perm'&&canPerm())m.innerHTML=permPage();
   else{view.page='batch';m.innerHTML=batchPage()}
   if(view.form)afterForm();
 }
@@ -364,6 +370,16 @@ const custSel=(name,val,all)=>`<select name="${name}" ${all?'':'required'}>${all
 const prodOpts=(c,val)=>`<option value="">請選擇代工商品</option>`+prods(c).map(p=>`<option value="${p.id}" ${p.id===val?'selected':''}>${c?'':esc(p.cust)+'・'}${esc(p.name)}</option>`).join('');
 
 /* 批次／對方料 */
+function permPage(){
+  const L=CFG.admins||[];
+  return `<div><h2>修改權限</h2><p class="lead">管理者可以修改、刪除單據，修改代工商品設定，盤點與結批。其他同仁只能新增收料、生產、交貨、請款單和列印。${DEMO?'':'擁有者（'+esc(OWNER)+'）永遠是管理者。'}</p></div>
+  <section class="panel"><p class="sub">代工管理者（Google 帳號）</p>
+  ${L.length?`<ul style="margin:0;padding-left:20px">${L.map(e=>`<li>${esc(e)}　<button type="button" class="link" data-rmadmin="${esc(e)}">移除</button></li>`).join('')}</ul>`:'<p class="empty">目前只有擁有者是管理者。</p>'}
+  <form class="row" id="adminForm"><input name="email" type="email" placeholder="例如：someone@gmail.com" style="max-width:280px" required><button class="btn primary" type="submit">加入管理者</button></form>
+  <p class="hint">帳號要先在進銷存「權限設定」加入可以登入的名單。</p></section>`;
+}
+async function saveCfg(msg){render();try{await fdb.ref('jxc/oem/cfg').set(enc(CFG));toast(msg)}catch(e){toast('沒有存成功，請再試一次')}}
+function renderRole(){const t=$('#syncTag');if(t&&!DEMO)t.textContent='已連線・'+(isAdmin()?'管理者':'員工（只能新增）')}
 function batchPage(){
   const S=stock(),c=view.cust,st=view.bst;
   let list=batches().filter(b=>(!c||b.cust===c)&&(st==='all'||(st==='open'?!b.closed:b.closed)));
@@ -392,7 +408,7 @@ function batchCard(b,S){
   return `<section class="panel"><div class="row between"><div><p class="sub" style="font-size:16px">${esc(bLabel(b.no))}　<span class="hint" style="display:inline">${esc(b.cust)}・${ymd(b.date)} 收料・${esc(b.no)}</span></p></div>
    <div class="row">${b.closed?`<span class="pill ok">已結批 ${ymd(b.closeDate)}</span>`:'<span class="pill warn">進行中</span>'}
    <button class="btn small" type="button" data-printbatch="${esc(b.no)}">列印批次對帳</button>
-   ${b.closed?`<button class="btn small" type="button" data-reopen="${esc(b.no)}">重新開啟</button>`:`<button class="btn small" type="button" data-closing="${esc(b.no)}">盤點／結批</button>`}</div></div>
+   ${!isAdmin()?'':b.closed?`<button class="btn small" type="button" data-reopen="${esc(b.no)}">重新開啟</button>`:`<button class="btn small" type="button" data-closing="${esc(b.no)}">盤點／結批</button>`}</div></div>
    <div class="pinfo"><div><span>已生產</span>${fmt(f.made)} ${esc(p.unit||'')}${f.bad?'（不良 '+fmt(f.bad)+'）':''}</div><div><span>已交貨</span>${fmt(f.out)}</div><div><span>做好未交</span><b>${fmt(f.left)}</b></div>
    ${main&&!b.closed?`<div><span>${esc(main.mat)}可做約</span>${p&&(p.bom||[]).find(x=>x.mat===main.mat)?fmt(Math.floor(main.raw/((p.bom.find(x=>x.mat===main.mat)||{}).per||1)))+' '+esc(p.unit||''):'—'}</div>`:''}
    ${yieldP!=null?`<div><span>得率</span>${fmt(yieldP*100)}%</div>`:''}
@@ -414,7 +430,7 @@ function prodPage(){
   const e=view.form==='prod'?(view.edit?P.get(view.edit):{cust:view.copyCust||'',unit:'罐',bom:[]}):null;
   const list=prods();
   return `<div class="row between"><div><h2>代工商品設定</h2><p class="lead">像 BOM：每個代工商品做 1 件要用哪些客戶的料、各多少。收料單選商品會自動帶出這些料，生產單照這裡扣料。</p></div>
-  ${e?'':'<button class="btn primary" type="button" data-newprod>＋ 新增代工商品</button>'}</div>
+  ${e||!isAdmin()?'':'<button class="btn primary" type="button" data-newprod>＋ 新增代工商品</button>'}</div>${isAdmin()?'':'<p class="hint">代工商品設定只有管理者可以新增或修改。</p>'}
   ${e?`<form class="panel" id="prodForm">
     <p class="sub">${view.edit?'修改代工商品':'新增代工商品'}</p>
     <div class="grid-f"><label class="f">客戶<input name="cust" list="dlCust" value="${esc(e.cust)}" required></label>
@@ -433,7 +449,7 @@ function prodPage(){
   </form>`:''}
   <section class="panel">${list.length?`<div class="tablebox"><table><thead><tr><th>客戶</th><th>代工商品</th><th>每件用料</th><th>重量標準</th><th class="n">單價</th><th></th></tr></thead><tbody>
   ${list.map(p=>`<tr><td>${esc(p.cust)}</td><td>${esc(p.name)}</td><td>${(p.bom||[]).map(b=>`${esc(b.mat)} ${fmt(b.per)} ${esc(b.unit)}`).join('、')}</td><td>${num(p.wStd)?`${fmt(p.wStd)} g（${fmt(p.wMin)}～${fmt(p.wMax)}）`:'—'}</td><td class="n">${p.price!==''&&p.price!=null?money(p.price):'—'}</td>
-   <td><div class="row" style="flex-wrap:nowrap"><button class="btn small" type="button" data-editprod="${p.id}">修改</button><button class="btn small" type="button" data-copyprod="${p.id}">複製</button><button class="btn small" type="button" data-delprod="${p.id}">刪除</button></div></td></tr>`).join('')}
+   <td>${isAdmin()?`<div class="row" style="flex-wrap:nowrap"><button class="btn small" type="button" data-editprod="${p.id}">修改</button><button class="btn small" type="button" data-copyprod="${p.id}">複製</button><button class="btn small" type="button" data-delprod="${p.id}">刪除</button></div>`:''}</td></tr>`).join('')}
   </tbody></table></div>`:'<p class="empty">還沒有代工商品。</p>'}</section>`;
 }
 function bomRow(b){return `<div class="fl bom rowx"><label class="f">料名<input class="bm" list="dlMat" value="${esc(b.mat||'')}" placeholder="例如：金萱原料、瓶罐"></label><label class="f">每件用量<input class="bp" type="number" min="0" step="any" inputmode="decimal" value="${b.per??''}"></label><label class="f">單位<input class="bu" list="dlUnit" value="${esc(b.unit||'')}"></label><button type="button" class="btn small" data-rmrow aria-label="移除">✕</button></div>`}
@@ -447,7 +463,7 @@ function docPage(k){
   ${f?`<form class="panel" id="docForm" data-kind="${k}">${docForm(k,view.edit?D.get(view.edit):null)}<p class="err" id="formErr"></p><div class="row"><button class="btn primary" type="submit">儲存</button><button class="btn" type="button" data-closeform>取消</button></div></form>`:''}
   <section class="panel">${list.length?`<div class="tablebox"><table><thead><tr><th>單號</th><th>日期</th><th>客戶</th><th>內容</th>${k==='BL'?'<th class="n">金額</th><th>收款</th>':''}<th></th></tr></thead><tbody>
   ${list.map(d=>`<tr><td class="mono">${esc(d.no)}</td><td>${ymd(d.date)}</td><td>${esc(d.cust)}</td><td class="wrap">${summary(d)}</td>${k==='BL'?`<td class="n">${money(blTotal(d))}</td><td>${d.paid?`<span class="pill ok">已收 ${ymd(d.paidDate)}</span>`:`<button class="btn small" type="button" data-paid="${esc(d.no)}">標記已收款</button>`}</td>`:''}
-   <td><div class="row" style="flex-wrap:nowrap"><button class="btn small" type="button" data-print="${esc(d.no)}">列印</button><button class="btn small" type="button" data-editdoc="${esc(d.no)}">修改</button><button class="btn small" type="button" data-deldoc="${esc(d.no)}">刪除</button></div></td></tr>`).join('')}
+   <td><div class="row" style="flex-wrap:nowrap"><button class="btn small" type="button" data-print="${esc(d.no)}">列印</button>${isAdmin()?`<button class="btn small" type="button" data-editdoc="${esc(d.no)}">修改</button><button class="btn small" type="button" data-deldoc="${esc(d.no)}">刪除</button>`:''}</div></td></tr>`).join('')}
   </tbody></table></div>`:`<p class="empty">還沒有${K.name}。</p>`}</section>`;
 }
 function editLog(d){const L=d.edits||[];return L.length?`<p class="hint">修改紀錄：${L.map(x=>`${esc(x.at)} ${esc(x.who)}：${esc(x.why)}`).join('；')}</p>`:''}
@@ -586,6 +602,8 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;const ds=t.dataset;
   if(ds.tab){view={...view,page:ds.tab,form:ds.thennew||null,edit:null,closing:null};render();scrollTo(0,0);return}
   if(ds.bst){view.bst=ds.bst;render();return}
+  if(ds.rmadmin&&canPerm()){if(!confirm('把 '+ds.rmadmin+' 移出管理者？'))return;CFG={...CFG,admins:(CFG.admins||[]).filter(x=>x!==ds.rmadmin)};saveCfg('已移除');return}
+  if((ds.closing||ds.reopen||'newprod' in ds||ds.editprod||ds.copyprod||ds.delprod||ds.editdoc||ds.deldoc)&&!isAdmin()){toast('沒有修改權限，請找管理者');return}
   if(ds.closing!==undefined){view.closing=ds.closing||null;render();return}
   if(ds.printbatch){openSheet(batchSheet(D.get(ds.printbatch)));return}
   if(ds.reopen){const b=D.get(ds.reopen);b.closed=false;b.closeDate='';saveDoc(b,'已重新開啟');return}
@@ -633,6 +651,8 @@ document.addEventListener('submit',e=>{
     const id=view.edit||uid();const p={...(P.get(id)||{}),id,cust:v.cust.trim(),name:v.name.trim(),unit:v.unit.trim()||'件',spec:v.spec.trim(),bom};
     ['price','wStd','wMin','wMax'].forEach(k=>p[k]=v[k]===''?'':num(v[k]));
     view.form=null;view.edit=null;view.copyTmp=null;saveProd(p,'已儲存代工商品');return}
+  if(f.id==='adminForm'){if(!canPerm())return;const em=String(v.email||'').trim().toLowerCase();if(!em)return;CFG={...CFG,admins:[...new Set([...(CFG.admins||[]),em])]};saveCfg('已加入管理者');return}
+  if(!isAdmin()&&(f.id==='closeForm'||f.id==='prodForm'||(f.id==='docForm'&&view.edit))){toast('沒有修改權限，請找管理者');return}
   if(f.id==='closeForm'){const bn=f.dataset.batch,b=D.get(bn);const dt=v.date||today();
     $$('#closeForm .rowx').forEach(r=>{const m=r.dataset.mat,u=r.dataset.unit;const o=rawOf(bn,m);const a=conv(r.querySelector('.aq').value,r.querySelector('.au').value,u);if(a===null||!o)return;const delta=a-o.raw;
       if(Math.abs(delta)>1e-9){const d={no:nextNo('AJ',dt),kind:'AJ',date:dt,cust:b.cust,batch:bn,mat:m,unit:u,actual:a,delta,by:shortName()};D.set(d.no,d);saveDoc(d,'')}});
@@ -691,7 +711,7 @@ function start(){
     if(!ok){try{ok=(await fdb.ref('jxcMembers/'+mkey(me)).get()).val()===true}catch(e){}}
     if(!ok){gate('<h2>還不能使用</h2><p class="lead">'+esc(me)+' 還沒有被加入使用名單。請管理者在進銷存「權限設定」加入這個帳號。</p><button type="button" class="btn" id="signOut">換一個帳號</button>');return}
     opened=true;
-    fdb.ref('jxc/oem').on('value',s=>{load({p:(s.child('p').val()||{}),d:(s.child('d').val()||{})});$('#syncTag').textContent='已連線';if(busy())pending=true;else render()},()=>{$('#syncTag').textContent='連線中斷，請重新整理'});
+    fdb.ref('jxc/oem').on('value',s=>{load({p:(s.child('p').val()||{}),d:(s.child('d').val()||{})});CFG=dec(s.child('cfg').val())||{admins:[]};renderRole();if(busy())pending=true;else render()},()=>{$('#syncTag').textContent='連線中斷，請重新整理'});
     fdb.ref('jxc/customers').get().then(s=>{const a=[];s.forEach(ch=>{const d=dec(ch.val());if(d&&d.name)a.push(d.name)});CUSTS=a;fillLists()}).catch(()=>{});
   });
 }
@@ -701,9 +721,10 @@ function demo(){
   load(o);
   const store=()=>{const x={p:{},d:{}};P.forEach((v,k)=>x.p[k]=enc(v));D.forEach((v,k)=>x.d[k]=enc(v));localStorage.setItem(K,JSON.stringify(x))};
   fdb={ref:()=>({set:async()=>store(),remove:async()=>store()})};
-  me='測試帳號';
+  me='測試帳號';DEMO=true;
   $('#syncTag').textContent='測試版・資料只存在這台電腦';
-  $('#userBox').innerHTML='<button type="button" class="link" id="demoClear">清空測試資料</button>';
+  const ub=()=>{$('#userBox').innerHTML=`<button type="button" class="link" id="demoRole">${demoStaff?'目前：員工（按這裡切成管理者）':'目前：管理者（按這裡切成員工）'}</button>　<button type="button" class="link" id="demoClear">清空測試資料</button>`};ub();
+  document.addEventListener('click',e=>{if(e.target.id==='demoRole'){demoStaff=!demoStaff;view.form=null;view.edit=null;view.closing=null;if(view.page==='perm'&&demoStaff)view.page='batch';ub();render()}});
   document.addEventListener('click',e=>{if(e.target.id==='demoClear'&&confirm('清空所有測試資料？')){localStorage.removeItem(K);P.clear();D.clear();view={page:'batch',form:null,edit:null,cust:'',bst:'open',closing:null};render()}});
   render();
 }
