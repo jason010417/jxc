@@ -519,11 +519,11 @@ function syncTag(err){const n=OUT.length,off=!online(),el=$("#sync");
   el.style.color=err||n||off?"#ffb4a8":"";$("#upBtn").hidden=!n||flushing||!ME;warnBar()}
 // 有資料卡在這台裝置：超過 10 分鐘沒上傳、或登入過期傳不上去，就跳紅色警告
 function warnBar(){let b=$("#warnBar");const n=OUT.length;
-  const old=OUT.reduce((m,o)=>Math.min(m,o.at||Date.now()),Date.now()),noAuth=ME&&!auth.currentUser&&!PW;
+  const old=OUT.reduce((m,o)=>Math.min(m,o.at||0),Date.now()),noAuth=ME&&!auth.currentUser&&!PW;
   const show=n&&!flushing&&(noAuth||FERR||Date.now()-old>10*60000);
   if(!show){if(b)b.remove();return}
   if(!b){b=document.createElement("div");b.id="warnBar";document.body.prepend(b)}
-  const t=new Date(old);b.innerHTML=`<span>⚠ 這台裝置有 ${n} 筆資料還沒上傳到雲端（最早 ${pad(t.getMonth()+1)}/${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}）${FERR?"，雲端拒絕這個帳號上傳（可能密碼被重設或帳號停用），請按「重新登入」用帳號密碼再登入一次，資料不會不見":noAuth?"，登入已過期，要輸入密碼才能上傳":online()?"":"，現在沒有網路"}。上傳前請不要清除瀏覽器資料。</span><button id="warnUp">${FERR?"重新登入":noAuth?"輸入密碼上傳":"馬上上傳"}</button>`;
+  const t=new Date(old);b.innerHTML=`<span>⚠ 這台裝置有 ${n} 筆資料還沒上傳到雲端${old?`（最早 ${pad(t.getMonth()+1)}/${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}）`:""}${FERR?"，雲端拒絕這個帳號上傳（可能密碼被重設或帳號停用），請按「重新登入」用帳號密碼再登入一次，資料不會不見":noAuth?"，登入已過期，要輸入密碼才能上傳":online()?"":"，現在沒有網路"}。上傳前請不要清除瀏覽器資料。</span><button id="warnUp">${FERR?"重新登入":noAuth?"輸入密碼上傳":"馬上上傳"}</button>`;
   b.querySelector("#warnUp").onclick=()=>FERR?auth.signOut().then(()=>{try{sessionStorage.removeItem("jxcpos-shift")}catch(e){}location.reload()}):$("#upBtn").click()}
 setInterval(()=>{if(OUT.length)warnBar()},60000);
 function applyLocal(path,val){const [,st,t,k]=path.split("/");if(!D[st]||!D[st][t])return;if(val===null)delete D[st][t][k];else D[st][t][k]=val}
