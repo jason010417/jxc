@@ -240,6 +240,8 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 .who b{font-weight:500}
 .who .link{background:none;border:0;color:#c9d6e6;text-decoration:underline;padding:0}
 .sync{font-size:.75rem;color:#c9d6e6}
+#warnBar{position:sticky;top:0;z-index:50;background:#c0392b;color:#fff;padding:10px 14px;font-weight:700;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#warnBar button{background:#fff;color:#c0392b;border:0;border-radius:6px;padding:6px 14px;font-weight:700;font-size:1rem}
 </style>
 </head>
 <body>
@@ -342,6 +344,11 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
     <div class="tbl"><table><thead><tr><th class="l">品項</th><th>數量</th><th>金額</th></tr></thead><tbody id="clItems"></tbody></table></div>
     <h2>今日庫存</h2>
     <div class="tbl"><table><thead><tr><th class="l">品項</th><th>昨日結存</th><th>進貨</th><th>賣出</th><th>調整</th><th>今日結存</th></tr></thead><tbody id="clStock"></tbody></table></div>
+    <details class="fold" data-fold="本機備份" style="margin-top:14px"><summary>這台裝置的本機備份</summary><div class="foldbody">
+      <p class="hint">這台裝置做過的交易、進貨、盤點、關帳，都會在這台裝置另外留一份（保留 60 天，上傳後也不刪）。雲端資料不見時，可以在原本那台裝置按「補傳雲端沒有的資料」，或下載備份檔傳給管理者。</p>
+      <div class="tbl"><table><thead><tr><th class="l">營業日</th><th class="l">門市</th><th>交易</th><th>其他紀錄</th><th>還沒上傳</th><th>雲端沒有</th></tr></thead><tbody id="bkBody"></tbody></table></div>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="btn" id="bkRe">補傳雲端沒有的資料</button><button class="btn" id="bkDl">下載備份檔</button><label class="btn" id="bkInLbl" style="cursor:pointer">從備份檔補傳<input type="file" id="bkIn" accept=".json,application/json" hidden></label></div>
+    </div></details>
   </section>
 
   <section id="v-set" hidden>
@@ -500,14 +507,25 @@ function gate(html){$("#gate").innerHTML=html;$("#gate").hidden=false;$("#views"
 const KV={p:null,open(){return this.p||(this.p=new Promise((ok,no)=>{try{const r=indexedDB.open("jxcpos",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}}))},
   async get(k){try{const db=await this.open();return await new Promise(ok=>{const q=db.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(undefined)})}catch(e){return undefined}},
   async set(k,v){try{const db=await this.open();await new Promise(ok=>{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=ok;t.onerror=ok;t.onabort=ok})}catch(e){}}};
-let OUT=[],flushing=false,PW=null;   // PW：離線登入的員工，網路恢復時在背景登入 Firebase 用（只在記憶體）
+let OUT=[],flushing=false,PW=null,JR={},SRV={},FERR="";   // SRV：雲端實際有的 {store:Set("sales/<id>")}
+   // JR：本機備份 {path:{v,at,up}}，上傳後也保留 60 天
+const saveJR=()=>KV.set("journal",JR);   // PW：離線登入的員工，網路恢復時在背景登入 Firebase 用（只在記憶體）
 const online=()=>navigator.onLine!==false;
 // 讀資料庫，最多等 ms 毫秒；沒網路時回傳 undefined
 const getT=(path,ms=4000)=>Promise.race([fdb.ref(path).get().then(s=>s.val(),()=>undefined),new Promise(r=>setTimeout(()=>r(undefined),online()?ms:300))]);
 let pendingW=0;
 function syncTag(err){const n=OUT.length,off=!online(),el=$("#sync");
   el.textContent=err||(flushing?"上傳中…":n?(off?"離線・":"")+n+" 筆待上傳":pendingW?"儲存中…":off?"離線（資料存在這台電腦）":"已同步");
-  el.style.color=err||n||off?"#ffb4a8":"";$("#upBtn").hidden=!n||flushing||!ME}
+  el.style.color=err||n||off?"#ffb4a8":"";$("#upBtn").hidden=!n||flushing||!ME;warnBar()}
+// 有資料卡在這台裝置：超過 10 分鐘沒上傳、或登入過期傳不上去，就跳紅色警告
+function warnBar(){let b=$("#warnBar");const n=OUT.length;
+  const old=OUT.reduce((m,o)=>Math.min(m,o.at||Date.now()),Date.now()),noAuth=ME&&!auth.currentUser&&!PW;
+  const show=n&&!flushing&&(noAuth||FERR||Date.now()-old>10*60000);
+  if(!show){if(b)b.remove();return}
+  if(!b){b=document.createElement("div");b.id="warnBar";document.body.prepend(b)}
+  const t=new Date(old);b.innerHTML=`<span>⚠ 這台裝置有 ${n} 筆資料還沒上傳到雲端（最早 ${pad(t.getMonth()+1)}/${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}）${FERR?"，雲端拒絕這個帳號上傳（可能密碼被重設或帳號停用），請按「重新登入」用帳號密碼再登入一次，資料不會不見":noAuth?"，登入已過期，要輸入密碼才能上傳":online()?"":"，現在沒有網路"}。上傳前請不要清除瀏覽器資料。</span><button id="warnUp">${FERR?"重新登入":noAuth?"輸入密碼上傳":"馬上上傳"}</button>`;
+  b.querySelector("#warnUp").onclick=()=>FERR?auth.signOut().then(()=>{try{sessionStorage.removeItem("jxcpos-shift")}catch(e){}location.reload()}):$("#upBtn").click()}
+setInterval(()=>{if(OUT.length)warnBar()},60000);
 function applyLocal(path,val){const [,st,t,k]=path.split("/");if(!D[st]||!D[st][t])return;if(val===null)delete D[st][t][k];else D[st][t][k]=val}
 async function flush(){
   if(flushing||!OUT.length||!online()){syncTag();return}
@@ -515,16 +533,17 @@ async function flush(){
   flushing=true;syncTag();
   try{for(const o of [...OUT]){
       const r=o.val===null?fdb.ref("jxc/pos/"+o.path).remove():fdb.ref("jxc/pos/"+o.path).set(enc(o.val));
-      const ok=await Promise.race([r.then(()=>true,e=>{if(/permission/i.test(e&&e.message))toast("沒有權限上傳，請聯絡管理者");return false}),new Promise(z=>setTimeout(()=>z(false),10000))]);
+      const ok=await Promise.race([r.then(()=>{FERR="";return true},e=>{if(/permission/i.test(e&&e.message)){FERR="perm";toast("沒有權限上傳，請聯絡管理者")}return false}),new Promise(z=>setTimeout(()=>z(false),10000))]);
       if(!ok)break;
-      OUT=OUT.filter(x=>x!==o);await KV.set("outbox",OUT)}}
+      OUT=OUT.filter(x=>x!==o);await KV.set("outbox",OUT);if(JR[o.path]&&JSON.stringify(JR[o.path].v)===JSON.stringify(o.val)){JR[o.path].up=Date.now();saveJR()}}}
   finally{flushing=false;syncTag();if(view==="close"&&started)renderClose()}}
 async function bgSignIn(){if(!PW||auth.currentUser||!online())return;try{await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);await auth.signInWithEmailAndPassword(PW.email,PW.pw)}catch(e){}}
 window.addEventListener("online",()=>{syncTag();flush()});window.addEventListener("offline",()=>syncTag());
 setInterval(()=>{if(OUT.length)flush()},30000);
 async function put(path,val){
   if(path.startsWith("stores/")){
-    OUT=OUT.filter(o=>o.path!==path);OUT.push({path,val});await KV.set("outbox",OUT);
+    const was=OUT.find(o=>o.path===path);OUT=OUT.filter(o=>o.path!==path);OUT.push({path,val,at:was&&was.at||Date.now()});await KV.set("outbox",OUT);
+    JR[path]={v:val,at:Date.now(),up:0};saveJR();
     applyLocal(path,val);refresh();syncTag();flush();return true}
   pendingW++;syncTag();
   try{if(val===null)await fdb.ref("jxc/pos/"+path).remove();else await fdb.ref("jxc/pos/"+path).set(enc(val));pendingW--;syncTag();return true}
@@ -628,15 +647,16 @@ async function start(){
   gate("<h2>門市 POS</h2><p>讀取資料中…</p>");
   try{
     OUT=(await KV.get("outbox"))||[];
+    JR=(await KV.get("journal"))||{};{const lim=Date.now()-60*864e5;let ch=false;for(const k in JR)if(JR[k].at<lim){delete JR[k];ch=true}if(ch)saveJR()}
     const setCat=raw=>{CAT=dec(raw)||[];CATM=Object.fromEntries(CAT.map(x=>[x.id,x]))};
     const setPicks=v=>{v=v||{};PICKS={};STORES.forEach(([k])=>{PICKS[k]=dec(v[k])||[];FAV[k]=dec(v["fav_"+k])||[];TABS[k]=dec(v["tabs_"+k])||null});FREE=dec(v._tax)||{};COMBO=dec(v._combo)||[];OPT=dec(v._opt)||{};document.body.classList.toggle("noinv",!INV())};
-    const setStore=(s,v)=>{v=v||{};for(const t of ["sales","receipts","adj","closes","shifts"]){const o={};Object.entries(v[t]||{}).forEach(([k,x])=>{const d=dec(x);if(d)o[k]=d});D[s][t]=o}
+    const setStore=(s,v,srv)=>{v=v||{};if(srv)SRV[s]=new Set();for(const t of ["sales","receipts","adj","closes","shifts"]){const o={};Object.entries(v[t]||{}).forEach(([k,x])=>{const d=dec(x);if(d){o[k]=d;if(srv)SRV[s].add(t+"/"+k)}});D[s][t]=o}
       OUT.filter(o=>o.path.startsWith("stores/"+s+"/")).forEach(o=>applyLocal(o.path,o.val))};   // 還沒上傳的蓋在上面
     setCat(await KV.get("catalog"));setPicks(await KV.get("picks"));for(const s of myStores())setStore(s,await KV.get("store:"+s));
     if(isStaff()&&online()){await Promise.race([syncCatalog().catch(()=>{}),new Promise(r=>setTimeout(r,6000))]);syncXfer().catch(e=>console.warn("調撥同步失敗",e))}
     fdb.ref("jxc/pos/catalog").on("value",s=>{KV.set("catalog",s.val());setCat(s.val());refresh()});
     fdb.ref("jxc/pos/picks").on("value",s=>{KV.set("picks",s.val());setPicks(s.val());refresh()});
-    for(const s of myStores())fdb.ref("jxc/pos/stores/"+s).on("value",snap=>{const v=snap.val()||{};KV.set("store:"+s,v);setStore(s,v);refresh()},
+    for(const s of myStores())fdb.ref("jxc/pos/stores/"+s).on("value",snap=>{const v=snap.val()||{};KV.set("store:"+s,v);setStore(s,v,true);refresh()},
       e=>{syncTag("讀取失敗");gate(`<h2>讀不到資料</h2><p>可能是資料庫規則還沒更新，請聯絡管理者。</p><button class="btn" id="signOut">登出</button>`)});
     if(ME.role==="owner"){fdb.ref("jxcPosUsers").on("value",s=>{USERS=s.val()||{};if(view==="set")renderSet()});
       fdb.ref("jxcPosStaff").on("value",s=>{STAFF=s.val()||{};if(view==="set")renderSet()})}
@@ -989,6 +1009,24 @@ function shiftsOf(s,d){
   arr(s,"sales").filter(x=>x.date===d&&x.by&&!m[x.by]).forEach(x=>m[x.by]={name:x.by,t:[]});
   return Object.values(m).map(r=>r.name+(r.t.length?"（"+r.t.join("、")+"）":""))}
 const pendOf=s=>OUT.filter(o=>o.path.startsWith("stores/"+s+"/")).length;
+// 本機備份：列出這台裝置留的資料，跟雲端比對
+const jrRows=src=>Object.entries(src).filter(([p,x])=>/^stores\/[a-z]+\/(sales|receipts|adj|closes|shifts)\/[^/]+$/.test(p)&&x&&x.v).map(([p,x])=>{const [,st,t,k]=p.split("/");return {p,st,t,k,v:x.v,date:x.v.date||new Date(x.at).toISOString().slice(0,10)}});
+const onCloud=r=>SRV[r.st]?SRV[r.st].has(r.t+"/"+r.k):true;   // 還沒讀到雲端就當作有，避免亂補
+const inOut=p=>OUT.some(o=>o.path===p);
+async function reupload(rows){let n=0;for(const r of rows)if(myStores().includes(r.st)&&!onCloud(r)&&!inOut(r.p)){OUT.push({path:r.p,val:r.v,at:Date.now()});applyLocal(r.p,r.v);n++}
+  if(n){await KV.set("outbox",OUT);refresh();await flush()}return n}
+function renderBackup(){
+  const rows=jrRows(JR).filter(r=>myStores().includes(r.st)),g={};
+  rows.forEach(r=>{const k=r.date+"|"+r.st,x=g[k]=g[k]||{date:r.date,st:r.st,sales:0,other:0,pend:0,miss:0};r.t==="sales"?x.sales++:x.other++;if(inOut(r.p))x.pend++;else if(!onCloud(r))x.miss++});
+  $("#bkBody").innerHTML=Object.values(g).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:a.st<b.st?-1:1).map(x=>`<tr><td class="l">${x.date}</td><td class="l">${SNAME[x.st]}</td><td>${x.sales}</td><td>${x.other}</td><td>${x.pend?`<span class="pill bad">${x.pend}</span>`:"0"}</td><td>${x.miss?`<span class="pill bad">${x.miss}</span>`:"0"}</td></tr>`).join("")||`<tr><td colspan="6" style="text-align:center">這台裝置還沒有本機備份（更新後做的交易才會開始留）</td></tr>`;
+  $("#bkRe").onclick=async()=>{if(!online()){toast("現在沒有網路，連上網路後再補傳");return}const n=await reupload(rows);toast(n?`已補傳 ${n} 筆`+(OUT.length?`，還有 ${OUT.length} 筆沒傳成功`:""):"雲端都有，不用補傳");renderClose()};
+  $("#bkDl").onclick=()=>{const t=today(),blob=new Blob([JSON.stringify({kind:"jxcpos-backup",at:new Date().toISOString(),by:ME.name,store:posStore,journal:JR,outbox:OUT})],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`POS備份-${t.replace(/-/g,"")}-${SNAME[posStore]||""}-${ME.name}.json`;document.body.appendChild(a);a.click();a.remove()};
+  $("#bkInLbl").hidden=!isStaff();
+  $("#bkIn").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+    try{const o=JSON.parse(await f.text());if(o.kind!=="jxcpos-backup")throw 0;const src={...(o.journal||{})};(o.outbox||[]).forEach(x=>{if(x.val)src[x.path]={v:x.val,at:x.at||Date.now()}});
+      const n=await reupload(jrRows(src));toast(n?`已從備份檔補傳 ${n} 筆`:"備份檔裡的資料雲端都有了");renderClose()}catch(x){toast("這不是 POS 備份檔")}};
+}
 function renderClose(){
   $("#info").innerHTML="";if(posStore&&!$("#clStore").options.length)$("#clStore").innerHTML=`<option value="${posStore}"></option>`;else if(posStore)$("#clStore").value=posStore;storeSel($("#clStore"));const s=$("#clStore").value,d=$("#clDate").value||today(),D0=dayData(s,d),rec=D[s].closes[d],closed=isClosed(s,d),rw=!isVenue();
   $("#clState").innerHTML=closed?`<span class="closed-badge">已關帳・${esc(rec.by)} ${esc(rec.at)}</span>${pendOf(s)?` <span class="pill bad">還有 ${pendOf(s)} 筆沒上傳，上傳成功才算關帳完成</span>`:""}`:rec&&rec.reopened?`<span class="pill no">已重新開帳（${esc(rec.reopenBy||"")}）</span>`:'<span class="pill no">還沒關帳</span>';
@@ -1007,10 +1045,11 @@ function renderClose(){
     const c=parseInt(cash.value),n=new Date();
     const r={date:d,store:s,by:ME.name,at:pad(n.getHours())+":"+pad(n.getMinutes()),cash:isNaN(c)?null:c,diff:isNaN(c)?null:c-D0.sum.income,note:$("#clNote").value.trim(),sum:D0.sum,invFrom:D0.invs[0]||"",invTo:D0.invs[D0.invs.length-1]||""};
     if(await put(`stores/${s}/closes/${d}`,r)){await flush();
-      if(pendOf(s))toast("關帳資料還沒上傳。請連上網路按上方「上傳」，上傳成功才算關帳完成");else toast("已關帳，資料已上傳");printClose(s,d)}else b.disabled=false}}
+      if(pendOf(s)){toast("關帳資料還沒上傳。請連上網路按上方「上傳」，上傳成功才算關帳完成");if(ME.role==="shift"&&!auth.currentUser&&!PW&&online())$("#upBtn").click()}else toast("已關帳，資料已上傳");printClose(s,d)}else b.disabled=false}}
   $("#clPdf").onclick=()=>printClose(s,d);
   const ro=isStaff()&&$("#clReopen");if(ro){let armed=false;ro.onclick=async()=>{if(!armed){armed=true;ro.textContent="再按一次確認重新開帳";return}
     if(await put(`stores/${s}/closes/${d}`,{...rec,reopened:true,reopenBy:ME.name,reopenAt:new Date().toISOString()}))toast("已重新開帳，可以繼續結帳或更正")}}
+  renderBackup();$("#bkRe").hidden=isVenue();
 }
 // 產生 A4 日結報表，用瀏覽器「列印 → 另存為 PDF」存檔
 function printClose(s,d){
