@@ -60,6 +60,7 @@ main{padding-block:10px 40px}
 .cart th:nth-child(2),.cart td:nth-child(2){text-align:left}
 .cart td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line)}
 .cart tr.sel td{background:var(--good-soft)}
+.cart tr.deal td{color:var(--bad,#c0392b);font-size:.9em;padding-top:3px;padding-bottom:3px}
 .cart tbody tr{cursor:pointer}
 .cartbox{min-height:220px;max-height:44vh;overflow:auto}
 .empty{color:var(--muted);text-align:center;padding:40px 10px}
@@ -326,7 +327,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
     <h2>月報表</h2>
     <div class="row" style="margin-bottom:8px"><select id="moStore" aria-label="門市"></select><input type="month" id="moMonth" aria-label="月份"></div>
     <div class="sum" id="moSum"></div>
-    <div class="tbl"><table><thead><tr><th class="l">品項</th><th>月初</th><th>進貨</th><th>賣出</th><th>銷售額</th><th>調整</th><th>月底</th></tr></thead><tbody id="moBody"></tbody><tfoot id="moFoot"></tfoot></table></div>
+    <div class="tbl"><table><thead><tr><th class="l">品項</th><th>月初</th><th>進貨</th><th>賣出</th><th>原價金額</th><th>實收金額</th><th>平均成交價</th><th>成交價／表訂價</th><th>調整</th><th>月底</th></tr></thead><tbody id="moBody"></tbody><tfoot id="moFoot"></tfoot></table></div>
     <h2>客層統計（交易筆數）</h2>
     <div class="tbl"><table><thead id="cgHead"></thead><tbody id="cgBody"></tbody></table></div>
   </section>
@@ -420,9 +421,14 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
         
     </div></details>
     <details class="fold" data-fold="組合優惠"><summary>組合優惠</summary><div class="foldbody">
-        <p class="hint">例如「爆米花 2 包 90 元」。內容用「料號*數量」，多項用逗號隔開。賣出時會扣每一項的庫存，四間門市共用。</p>
-        <div class="tbl"><table><thead><tr><th class="l">代碼</th><th class="l">名稱</th><th>售價</th><th class="l">內容</th><th></th></tr></thead><tbody id="cbBody"></tbody></table></div>
+        <p class="hint">例如「爆米花 2 包 90 元」。內容用「料號*數量」，多項用逗號隔開。賣出時會扣每一項的庫存，四間門市共用。勾「自動套用」的組合，收銀時照平常點單品，湊滿就自動算優惠價；也可以照舊把組合放在分頁格子直接點。</p>
+        <div class="tbl"><table><thead><tr><th class="l">代碼</th><th class="l">名稱</th><th>售價</th><th>自動<br>套用</th><th class="l">內容</th><th></th></tr></thead><tbody id="cbBody"></tbody></table></div>
         <button class="btn primary" id="cbAdd" style="margin-top:8px">新增組合</button>
+    </div></details>
+    <details class="fold" data-fold="任選優惠"><summary>任選優惠（任選 N 件 X 元）</summary><div class="foldbody">
+        <p class="hint">例如「150 元的品項任選 3 件 399」。適用商品＝「原價等於」這個價錢的品項，加上「指定料號」的品項（兩個可以只填一個；料號用逗號隔開）。收銀時照平常點商品，湊滿件數就自動套用，先讓比較貴的套優惠；買 4 件就 3 件套優惠、1 件原價。四間門市共用。</p>
+        <div class="tbl"><table><thead><tr><th class="l">名稱</th><th>任選幾件</th><th>優惠價</th><th>原價等於</th><th class="l">指定料號</th><th></th></tr></thead><tbody id="prBody"></tbody></table></div>
+        <button class="btn primary" id="prAdd" style="margin-top:8px">新增任選優惠</button>
     </div></details>
   </section>
   </div>
@@ -433,7 +439,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
     <button data-r="100">不打折</button><button data-r="95">95%</button><button data-r="90">90%</button><button data-r="85">85%</button><button data-r="80">80%</button>
     <span>乘</span><input type="number" id="pyRate" inputmode="decimal" placeholder="例 88" aria-label="自訂折扣百分比"><span>%</span></div>
   <div class="disc"><b style="font-size:1rem;width:3em">折讓</b><span>減</span><input type="number" id="pyOff" inputmode="numeric" placeholder="0" aria-label="折讓金額"><span>元</span><span style="margin-left:8px">或成交價</span><input type="number" id="pyFinal" inputmode="numeric" placeholder="直接打實收" aria-label="成交價"><span>元</span></div>
-  <div class="pay"><span>小計</span><b id="pySub" style="font-size:1.1rem;color:var(--muted)">0</b><span>折扣</span><b id="pyDisc" style="font-size:1.1rem">0</b><span>折讓</span><b id="pyAllow" style="font-size:1.1rem">0</b><span>應收</span><b id="pyDue">0</b><span class="invonly">　未稅銷售額</span><b class="invonly" id="pyNet" style="font-size:1.1rem;color:var(--muted)">0</b><span class="invonly">　營業稅 5%</span><b class="invonly" id="pyTaxAmt" style="font-size:1.1rem;color:var(--muted)">0</b><span>收現</span><b><input type="number" id="pyCash" inputmode="numeric" style="width:120px;text-align:right;font-size:1.3rem"></b><span id="pyChLbl">找零</span><b id="pyChange">0</b></div>
+  <div class="pay"><span>小計</span><b id="pySub" style="font-size:1.1rem;color:var(--muted)">0</b><span class="pyPromo">組合優惠</span><b class="pyPromo" id="pyPromo" style="font-size:1.1rem">0</b><span>折扣</span><b id="pyDisc" style="font-size:1.1rem">0</b><span>折讓</span><b id="pyAllow" style="font-size:1.1rem">0</b><span>應收</span><b id="pyDue">0</b><span class="invonly">　未稅銷售額</span><b class="invonly" id="pyNet" style="font-size:1.1rem;color:var(--muted)">0</b><span class="invonly">　營業稅 5%</span><b class="invonly" id="pyTaxAmt" style="font-size:1.1rem;color:var(--muted)">0</b><span>收現</span><b><input type="number" id="pyCash" inputmode="numeric" style="width:120px;text-align:right;font-size:1.3rem"></b><span id="pyChLbl">找零</span><b id="pyChange">0</b></div>
   <button class="btn3 invonly" id="py3" aria-pressed="false">客人要開三聯式（有統編）→ 按這裡看怎麼開</button>
   <div class="invonly"><div class="row" id="pyCo" hidden><input type="text" id="pyTax" inputmode="numeric" maxlength="8" placeholder="買方統一編號 8 碼" style="width:150px" autocomplete="off"><input type="text" id="pyTitle" placeholder="買方抬頭（可不填）" style="flex:1 1 140px" autocomplete="off"><span id="pyTaxMsg" class="hint" style="margin:0"></span></div></div>
   <div id="pyRef" class="invonly"></div>
@@ -494,6 +500,7 @@ let FAV={};             // 舊版常用 4×4：{store:[16 格]}，存在 jxc/pos
 let TABS={};            // 自訂分頁：{store:{tabs:[10 組 {name,cells:[24]}],hideCat}（一排 4 格、共 6 排）}，存在 jxc/pos/picks/tabs_<門市>
 let OPT={};             // 選項 jxc/pos/picks/_opt：{inv:true 使用發票}
 const INV=()=>!!OPT.inv;
+let PROMO=[];           // 任選優惠 [{code,name,n,price,at,ids:[]}]：適用商品＝原價等於 at 的品項＋指定 ids，任選 n 件 price 元，存在 jxc/pos/picks/_promo
 let COMBO=[];           // 組合優惠 [{code,name,price,parts:[{id,qty}]}]，存在 jxc/pos/picks/_combo
 const D={};STORES.forEach(([k])=>D[k]={sales:{},receipts:{},adj:{},closes:{},shifts:{}});
 let USERS={},STAFF={};  // 擁有者才讀得到
@@ -655,7 +662,7 @@ async function start(){
     OUT=(await KV.get("outbox"))||[];
     JR=(await KV.get("journal"))||{};{const lim=Date.now()-60*864e5;let ch=false;for(const k in JR)if(JR[k].at<lim){delete JR[k];ch=true}if(ch)saveJR()}
     const setCat=raw=>{CAT=dec(raw)||[];CATM=Object.fromEntries(CAT.map(x=>[x.id,x]))};
-    const setPicks=v=>{v=v||{};PICKS={};STORES.forEach(([k])=>{PICKS[k]=dec(v[k])||[];FAV[k]=dec(v["fav_"+k])||[];TABS[k]=dec(v["tabs_"+k])||null});FREE=dec(v._tax)||{};COMBO=dec(v._combo)||[];OPT=dec(v._opt)||{};document.body.classList.toggle("noinv",!INV())};
+    const setPicks=v=>{v=v||{};PICKS={};STORES.forEach(([k])=>{PICKS[k]=dec(v[k])||[];FAV[k]=dec(v["fav_"+k])||[];TABS[k]=dec(v["tabs_"+k])||null});FREE=dec(v._tax)||{};COMBO=dec(v._combo)||[];PROMO=dec(v._promo)||[];OPT=dec(v._opt)||{};document.body.classList.toggle("noinv",!INV())};
     const setStore=(s,v,srv)=>{v=v||{};if(srv)SRV[s]=new Set();for(const t of ["sales","receipts","adj","closes","shifts"]){const o={};Object.entries(v[t]||{}).forEach(([k,x])=>{const d=dec(x);if(d){o[k]=d;if(srv)SRV[s].add(t+"/"+k)}});D[s][t]=o}
       OUT.filter(o=>o.path.startsWith("stores/"+s+"/")).forEach(o=>applyLocal(o.path,o.val))};   // 還沒上傳的蓋在上面
     setCat(await KV.get("catalog"));setPicks(await KV.get("picks"));for(const s of myStores())setStore(s,await KV.get("store:"+s));
@@ -814,6 +821,27 @@ const idOf=k=>{if(!k)return null;if(CATM[k])return k;const x=CAT.find(c=>c.code=
 function comboParts(c){const tot=c.parts.reduce((a,p)=>a+(CATM[p.id]?CATM[p.id].price:0)*p.qty,0);let left=c.price;
   return c.parts.map((p,i)=>{const share=i===c.parts.length-1?left:Math.round(c.price*(tot?(CATM[p.id]?CATM[p.id].price:0)*p.qty/tot:1/c.parts.length));left-=share;
     return {id:p.id,name:iname(p.id),qty:p.qty,amt:share/1}})}
+// 自動優惠：購物車裡的單品湊滿「組合優惠」（有勾自動）或「任選優惠」就自動套用。
+// 回傳 deals（套用了哪些、省多少）、cov/net（每個品項被優惠吃到幾件、那幾件分到多少錢），月報的成交價靠這個算。
+function promoPlan(lines){
+  const pr=id=>CATM[id]?CATM[id].price||0:0,avail={},cov={},net={},deals=[];
+  lines.forEach(l=>{if(!l.parts)avail[l.id]=(avail[l.id]||0)+l.qty});
+  const take=(id,q,amt)=>{avail[id]-=q;cov[id]=(cov[id]||0)+q;net[id]=(net[id]||0)+amt};
+  const combos=COMBO.filter(c=>c.auto!==false&&c.parts&&c.parts.length).map(c=>({c,raw:c.parts.reduce((a,p)=>a+pr(p.id)*p.qty,0)})).filter(o=>o.raw>o.c.price)
+    .sort((a,b)=>(b.raw-b.c.price)-(a.raw-a.c.price));
+  for(const {c,raw} of combos){const t=Math.min(...c.parts.map(p=>Math.floor((avail[p.id]||0)/p.qty)));if(!(t>0))continue;
+    comboParts(c).forEach(p=>take(p.id,p.qty*t,p.amt*t));deals.push({code:c.code,name:c.name,times:t,save:(raw-c.price)*t})}
+  for(const P of PROMO){const n=+P.n,price=+P.price;if(!(n>=2&&price>0))continue;
+    const ok=id=>(P.ids||[]).includes(id)||(+P.at>0&&pr(id)===+P.at),units=[];
+    Object.keys(avail).forEach(id=>{if(ok(id))for(let i=0;i<avail[id];i++)units.push(id)});
+    units.sort((a,b)=>pr(b)-pr(a));   // 先讓貴的套優惠，對客人最划算
+    let t=0,save=0;
+    for(let k=0;(k+1)*n<=units.length;k++){const g=units.slice(k*n,(k+1)*n),raw=g.reduce((a,id)=>a+pr(id),0);if(raw<=price)break;
+      let left=price;g.forEach((id,i)=>{const sh=i===g.length-1?left:Math.round(price*pr(id)/raw);left-=sh;take(id,1,sh)});t++;save+=raw-price}
+    if(t)deals.push({code:P.code,name:P.name,times:t,save})}
+  return {deals,save:deals.reduce((a,d)=>a+d.save,0),cov,net}}
+// 每一列優惠後的金額（還沒算結帳時的折扣、折讓）
+const lineNets=(lines,pl)=>lines.map(l=>l.parts||!pl.cov[l.id]?l.qty*l.price:(l.qty-pl.cov[l.id])*l.price+pl.net[l.id]);
 function addItem(id){const n=parseInt(buf)||1;buf="";const i=cart.findIndex(l=>l.id===id);
   if(i>=0){cart[i].qty+=n;sel=i;renderCart();return}
   const c=comboOf(id);if(c)cart.push({id:c.code,name:c.name,qty:n,price:c.price,parts:comboParts(c)});
@@ -826,10 +854,12 @@ function fitPos(){const el=document.querySelector(".pos");if(!el)return;
   const over=document.documentElement.scrollHeight-window.innerHeight;if(over>0)el.style.setProperty("--posH",Math.max(560,h-over)+"px")}
 window.addEventListener("resize",fitPos);portraitMQ.addEventListener?.("change",fitPos);
 function renderCart(){setTimeout(fitPos,0);
-  $("#cartBody").innerHTML=cart.map((l,i)=>`<tr data-i="${i}" class="${i===sel?"sel":""}"><td>${i+1}</td><td>${esc(l.name)}</td><td>${l.price}</td><td>${l.qty}</td><td>${money(l.qty*l.price)}</td></tr>`).join("");
+  const pl=promoPlan(cart);
+  $("#cartBody").innerHTML=cart.map((l,i)=>`<tr data-i="${i}" class="${i===sel?"sel":""}"><td>${i+1}</td><td>${esc(l.name)}</td><td>${l.price}</td><td>${l.qty}</td><td>${money(l.qty*l.price)}</td></tr>`).join("")
+    +pl.deals.map(d=>`<tr class="deal"><td></td><td>優惠：${esc(d.name)}${d.times>1?" ×"+d.times:""}</td><td></td><td></td><td class="neg">−${money(d.save)}</td></tr>`).join("");
   $("#cartEmpty").hidden=cart.length>0;
-  $("#cartBody").querySelectorAll("tr").forEach(tr=>tr.onclick=()=>{sel=+tr.dataset.i;renderCart()});
-  $("#cartTotal").textContent=money(due());$("#keyBuf").textContent=buf;
+  $("#cartBody").querySelectorAll("tr[data-i]").forEach(tr=>tr.onclick=()=>{sel=+tr.dataset.i;renderCart()});
+  $("#cartTotal").textContent=money(due()-pl.save);$("#keyBuf").textContent=buf;
   document.querySelectorAll("#cust [data-g]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g===cust));
 }
 const due=()=>cart.reduce((a,l)=>a+l.qty*l.price,0);
@@ -845,7 +875,8 @@ document.querySelectorAll("#cust [data-g]").forEach(b=>b.onclick=()=>{cust=cust=
 /* ---------- 結帳折扣與折讓：折扣＝小計乘幾 %，折讓＝再直接減多少元。
    品項原價照記，交易記 sub 小計、disc 折扣金額、discTxt（例「90%」）、allow 折讓金額、total 實收 ---------- */
 let disc={rate:100,off:0};
-const afterPct=()=>Math.round(due()*disc.rate/100);
+const promoSave=()=>promoPlan(cart).save,base=()=>due()-promoSave();   // 自動優惠後
+const afterPct=()=>Math.round(base()*disc.rate/100);
 const allowAmt=()=>Math.min(disc.off,afterPct());
 const payDue=()=>afterPct()-allowAmt();
 const discTxt=()=>disc.rate<100?disc.rate+"%":"";
@@ -876,7 +907,7 @@ $("#checkout").onclick=()=>{
   discUpd();pm.hidden=false;fitPay();$("#pyOff").focus({preventScroll:true})};   // 門市大多要折讓：一打開就停在折讓
 function payUpd(){const c=parseInt(pyCash.value),ch=isNaN(c)?0:c-payDue(),el=$("#pyChange");
   $("#pyChLbl").textContent=ch<0?"還差":"找零";el.textContent=isNaN(c)?"—":money(Math.abs(ch));el.className=ch<0?"neg":"";
-  const dd=due()-afterPct(),al=allowAmt();$("#pySub").textContent=money(due());$("#pyDisc").textContent=dd?"−"+money(dd)+"（"+discTxt()+"）":"0";$("#pyDisc").className=dd?"neg":"";
+  const ps=promoSave(),dd=base()-afterPct(),al=allowAmt();$("#pySub").textContent=money(due());$("#pyPromo").textContent=ps?"−"+money(ps):"0";$("#pyPromo").className=ps?"neg":"";document.querySelectorAll(".pyPromo").forEach(e=>e.hidden=!ps);$("#pyDisc").textContent=dd?"−"+money(dd)+"（"+discTxt()+"）":"0";$("#pyDisc").className=dd?"neg":"";
   $("#pyAllow").textContent=al?"−"+money(al):"0";$("#pyAllow").className=al?"neg":"";
   const k=discTax(cart,payDue());$("#pyNet").textContent=money(k.net+k.F);$("#pyTaxAmt").textContent=money(k.tax)}
 let pyType="2";
@@ -902,8 +933,8 @@ $("#pyDone").onclick=async()=>{
   if(inv&&inv===inv2){toast("兩張發票的號碼不能一樣");return}
   for(const v of [inv,inv2])if(v){const dup=findInv(v);if(dup){toast(`發票號碼 ${v} 已經用在 ${SNAME[dup.store]} ${dup.date.slice(5)} 第 ${dup.no} 筆`);return}}
   const after=payDue(),k=discTax(cart,after);
-  const T=today(),n=new Date(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1,id=newId();
-  const sale={id,store:posStore,date:T,time:pad(n.getHours())+":"+pad(n.getMinutes()),no,lines:cart.map(l=>({...l})),sub:due(),disc:due()-afterPct(),discTxt:discTxt(),allow:allowAmt(),total:after,cust,inv,inv2,itype:pyType,taxId:pyType==="3"?taxId:"",title:pyType==="3"?$("#pyTitle").value.trim():"",taxN:k.net,taxT:k.tax,taxF:k.F,void:false,by:ME.name,email:ME.email};
+  const PL=promoPlan(cart),T=today(),n=new Date(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1,id=newId();
+  const sale={id,store:posStore,date:T,time:pad(n.getHours())+":"+pad(n.getMinutes()),no,lines:(()=>{const nt=lineNets(cart,PL);return cart.map((l,i)=>nt[i]!==l.qty*l.price?{...l,net:nt[i]}:{...l})})(),sub:due(),promo:PL.save,deals:PL.deals,disc:base()-afterPct(),discTxt:discTxt(),allow:allowAmt(),total:after,cust,inv,inv2,itype:pyType,taxId:pyType==="3"?taxId:"",title:pyType==="3"?$("#pyTitle").value.trim():"",taxN:k.net,taxT:k.tax,taxF:k.F,void:false,by:ME.name,email:ME.email};
   paying=true;const ok=await put(`stores/${posStore}/sales/${id}`,sale);paying=false;
   if(!ok)return;
   pm.hidden=true;cart=[];sel=-1;buf="";cust="";dirty=false;toast(`第 ${no} 筆交易完成`);renderPos();
@@ -985,12 +1016,12 @@ function renderDay(){
   const f2=INV()?f:"";
   const list=ss.flatMap(s=>arr(s,"sales")).filter(x=>f2?((x.inv||"")+" "+(x.inv2||"")).includes(f):x.date===d).sort((a,b)=>b.date.localeCompare(a.date)||b.time.localeCompare(a.time)||b.no-a.no);
   const ok=list.filter(x=>!x.void);
-  $("#dySum").innerHTML=[["原價小計",money(ok.reduce((a,x)=>a+(x.sub||x.total),0))],["折扣",money(ok.reduce((a,x)=>a+(x.disc||0),0))],["折讓",money(ok.reduce((a,x)=>a+(x.allow||0),0))],["實收",money(ok.reduce((a,x)=>a+x.total,0))],["交易筆數",ok.length],
+  $("#dySum").innerHTML=[["原價小計",money(ok.reduce((a,x)=>a+(x.sub||x.total),0))],["組合優惠",money(ok.reduce((a,x)=>a+(x.promo||0),0))],["折扣",money(ok.reduce((a,x)=>a+(x.disc||0),0))],["折讓",money(ok.reduce((a,x)=>a+(x.allow||0),0))],["實收",money(ok.reduce((a,x)=>a+x.total,0))],["交易筆數",ok.length],
     ...(INV()?[["未稅銷售額",money(ok.reduce((a,x)=>{const k=taxOf(x);return a+k.taxN+k.taxF},0))],["營業稅",money(ok.reduce((a,x)=>a+taxOf(x).taxT,0))],["未填發票",ok.filter(x=>!x.inv||mixed(x.lines)&&!x.inv2).length]]:[])].map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join("");
   const canVoid=x=>!isVenue()&&(isStaff()||x.date===today());
   const one=(x,k,ph)=>isVenue()||x.void?(x[k]?esc(x[k]):'<span class="pill no">未填</span>'):`<input type="text" value="${esc(x[k]||"")}" data-inv="${esc(x.id)}" data-k="${k}" data-s="${x.store}" placeholder="${ph}" style="width:130px;text-transform:uppercase" autocomplete="off" aria-label="發票號碼">`;
   const invCell=x=>mixed(x.lines)||x.inv2?`<div style="display:flex;flex-direction:column;gap:2px"><small>應稅</small>${one(x,"inv","應稅發票號碼")}<small>免稅</small>${one(x,"inv2","免稅發票號碼")}</div>`:one(x,"inv","輸入發票號碼");
-  $("#dyBody").innerHTML=list.map(x=>`<tr style="${x.void?"opacity:.5;text-decoration:line-through":""}"><td class="l">${x.no}</td><td class="l">${f2?x.date.slice(5).replace("-","/")+" ":""}${x.time}</td><td class="l invonly">${INV()?invCell(x):""}</td><td class="l">${SNAME[x.store]}</td><td class="l" style="white-space:normal">${x.lines.map(l=>esc(l.name||iname(l.id))+" ×"+l.qty).join("、")}</td><td>${money(x.total)}${x.disc||x.allow?`<span class="taxline">原價 ${money(x.sub)}${x.disc?"・折扣 "+esc(x.discTxt||"")+" −"+money(x.disc):""}${x.allow?"・折讓 −"+money(x.allow):""}</span>`:""}${INV()?`<span class="taxline">未稅 ${money(taxOf(x).taxN+taxOf(x).taxF)}／稅 ${money(taxOf(x).taxT)}</span>`:""}</td><td class="l">${x.cust||"—"}</td><td>${INV()?`<button class="btn" data-ref="${esc(x.id)}" data-s="${x.store}" style="margin-right:4px">${x.itype==="3"?"三聯":"二聯"}</button>`:""}${!x.void&&canVoid(x)?`<button class="btn" data-void="${esc(x.id)}" data-s="${x.store}">作廢</button>`:x.void?'<span class="pill bad">已作廢</span>':""}${isStaff()?` <button class="btn" data-sdel="${esc(x.id)}" data-s="${x.store}">刪除</button>`:""}</td></tr>`).join("")||`<tr><td colspan="8" style="text-align:center">${f2?"找不到這個發票號碼":"這天沒有交易"}</td></tr>`;
+  $("#dyBody").innerHTML=list.map(x=>`<tr style="${x.void?"opacity:.5;text-decoration:line-through":""}"><td class="l">${x.no}</td><td class="l">${f2?x.date.slice(5).replace("-","/")+" ":""}${x.time}</td><td class="l invonly">${INV()?invCell(x):""}</td><td class="l">${SNAME[x.store]}</td><td class="l" style="white-space:normal">${x.lines.map(l=>esc(l.name||iname(l.id))+" ×"+l.qty).join("、")}</td><td>${money(x.total)}${x.disc||x.allow||x.promo?`<span class="taxline">原價 ${money(x.sub)}${x.promo?"・優惠 −"+money(x.promo):""}${x.disc?"・折扣 "+esc(x.discTxt||"")+" −"+money(x.disc):""}${x.allow?"・折讓 −"+money(x.allow):""}</span>`:""}${INV()?`<span class="taxline">未稅 ${money(taxOf(x).taxN+taxOf(x).taxF)}／稅 ${money(taxOf(x).taxT)}</span>`:""}</td><td class="l">${x.cust||"—"}</td><td>${INV()?`<button class="btn" data-ref="${esc(x.id)}" data-s="${x.store}" style="margin-right:4px">${x.itype==="3"?"三聯":"二聯"}</button>`:""}${!x.void&&canVoid(x)?`<button class="btn" data-void="${esc(x.id)}" data-s="${x.store}">作廢</button>`:x.void?'<span class="pill bad">已作廢</span>':""}${isStaff()?` <button class="btn" data-sdel="${esc(x.id)}" data-s="${x.store}">刪除</button>`:""}</td></tr>`).join("")||`<tr><td colspan="8" style="text-align:center">${f2?"找不到這個發票號碼":"這天沒有交易"}</td></tr>`;
   $("#dyBody").querySelectorAll("[data-sdel]").forEach(b=>delBtn(b,`stores/${b.dataset.s}/sales/${b.dataset.sdel}`,"已刪除這筆交易"));
   $("#dyBody").querySelectorAll("[data-void]").forEach(b=>{let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次確認";return}
     const x={...D[b.dataset.s].sales[b.dataset.void],void:true,voidBy:ME.name,voidAt:new Date().toISOString()};b.disabled=true;
@@ -1010,7 +1041,7 @@ function dayData(s,d){
   const all=arr(s,"sales").filter(x=>x.date===d).sort((a,b)=>a.no-b.no),ok=all.filter(x=>!x.void);
   const sum={total:0,net:0,tax:0,qty:0,n:ok.length,voids:all.length-ok.length,three:ok.filter(x=>x.itype==="3").length,noinv:ok.filter(x=>!x.inv||mixed(x.lines)&&!x.inv2).length};
   ok.forEach(x=>{const k=taxOf(x);sum.total+=x.total;sum.net+=k.taxN+k.taxF;sum.tax+=k.taxT;sum.qty+=x.lines.reduce((a,l)=>a+l.qty,0)});
-  sum.sub=ok.reduce((a,x)=>a+(x.sub||x.total),0);sum.disc=ok.reduce((a,x)=>a+(x.disc||0),0);sum.allow=ok.reduce((a,x)=>a+(x.allow||0),0);sum.income=sum.total;
+  sum.sub=ok.reduce((a,x)=>a+(x.sub||x.total),0);sum.disc=ok.reduce((a,x)=>a+(x.disc||0),0);sum.promo=ok.reduce((a,x)=>a+(x.promo||0),0);sum.allow=ok.reduce((a,x)=>a+(x.allow||0),0);sum.income=sum.total;
   const invs=ok.flatMap(x=>[x.inv,x.inv2]).filter(Boolean).sort();
   const items={};ok.forEach(x=>x.lines.forEach(l=>{const a=items[l.name]=items[l.name]||{qty:0,amt:0,code:codeOf(l.id)};a.qty+=l.qty;a.amt+=l.qty*l.price}));
   const prev=addDay(d,-1),stock=storeItems(s).map(id=>{const o=stockOf(s,id,prev),m=moves(s,id,d,d);return {id,name:iname(id),open:o,inn:m.inn,sold:m.sold,adj:m.adj,close:o+m.inn-m.sold+m.adj}}).filter(r=>r.open||r.inn||r.sold||r.adj||r.close);
@@ -1045,7 +1076,7 @@ function renderClose(){
   $("#info").innerHTML="";if(posStore&&!$("#clStore").options.length)$("#clStore").innerHTML=`<option value="${posStore}"></option>`;else if(posStore)$("#clStore").value=posStore;storeSel($("#clStore"));const s=$("#clStore").value,d=$("#clDate").value||today(),D0=dayData(s,d),rec=D[s].closes[d],closed=isClosed(s,d),rw=!isVenue();
   $("#clState").innerHTML=closed?`<span class="closed-badge">已關帳・${esc(rec.by)} ${esc(rec.at)}</span>${pendOf(s)?` <span class="pill bad">還有 ${pendOf(s)} 筆沒上傳，上傳成功才算關帳完成</span>`:""}`:rec&&rec.reopened?`<span class="pill no">已重新開帳（${esc(rec.reopenBy||"")}）</span>`:'<span class="pill no">還沒關帳</span>';
   {const sh=shiftsOf(s,d);$("#clShift").innerHTML="當班人員："+(sh.length?sh.map(esc).join("、"):'<span class="hint">這天還沒有人登入</span>')}
-  $("#clSum").innerHTML=[["原價小計",money(D0.sum.sub)],["折扣",money(D0.sum.disc)],["折讓",money(D0.sum.allow)],["實收（應有現金）",money(D0.sum.total)],["交易筆數",D0.sum.n],["賣出件數",D0.sum.qty],["作廢",D0.sum.voids],
+  $("#clSum").innerHTML=[["原價小計",money(D0.sum.sub)],["組合優惠",money(D0.sum.promo||0)],["折扣",money(D0.sum.disc)],["折讓",money(D0.sum.allow)],["實收（應有現金）",money(D0.sum.total)],["交易筆數",D0.sum.n],["賣出件數",D0.sum.qty],["作廢",D0.sum.voids],
     ...(INV()?[["未稅銷售額",money(D0.sum.net)],["營業稅",money(D0.sum.tax)],["未填發票",D0.sum.noinv]]:[])].map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join("");
   const cash=$("#clCash");if(document.activeElement!==cash)cash.value=closed?rec.cash:(rec&&rec.cash!=null?rec.cash:D0.sum.income);
   if(document.activeElement!==$("#clNote"))$("#clNote").value=rec?rec.note||"":"";
@@ -1071,14 +1102,14 @@ function printClose(s,d){
   const row=(cells)=>`<tr>${cells.map(([v,l])=>`<td class="${l?"l":""}">${v}</td>`).join("")}</tr>`;
   $("#printArea").innerHTML=`<h1>${esc(SNAME[s])}　日結報表</h1>
   <div class="meta"><span>營業日：${d.replace(/-/g,"/")}</span><span>狀態：${closed?"已關帳（"+esc(rec.by)+" "+esc(rec.at)+(pendOf(s)?"，資料尚未上傳":"")+"）":"未關帳（預覽）"}</span><span>列印時間：${new Date().toLocaleString("zh-TW",{hour12:false})}</span></div>
-  <div class="grid4">${[["原價小計",money(S0.sub)],["折扣",money(S0.disc)],["折讓",money(S0.allow)],["實收（應有現金）",money(S0.total)],
+  <div class="grid4">${[["原價小計",money(S0.sub)],["組合優惠",money(S0.promo||0)],["折扣",money(S0.disc)],["折讓",money(S0.allow)],["實收（應有現金）",money(S0.total)],
     ["實收現金",rec&&rec.cash!=null?money(rec.cash):"—"],["現金差額",rec&&rec.diff!=null?(rec.diff>0?"+":"")+money(rec.diff):"—"],["交易筆數／件數",S0.n+" 筆／"+S0.qty+" 件"],["作廢",S0.voids],
     ...(INV()?[["未稅銷售額",money(S0.net)],["營業稅",money(S0.tax)],["發票號碼",X.invs.length?esc(X.invs[0])+"～"+esc(X.invs[X.invs.length-1])+"（"+X.invs.length+" 張）":"—"],["三聯式／未填發票",S0.three+"／"+S0.noinv]]:[])]
     .map(([l,v])=>`<div><small>${l}</small>${v}</div>`).join("")}</div>
   <p>當班人員：${shiftsOf(s,d).map(esc).join("、")||"—"}</p>
   ${rec&&rec.note?`<p>備註：${esc(rec.note)}</p>`:""}
   <h2>銷售明細</h2><table><thead><tr><th class="l">序</th><th class="l">時間</th>${INV()?'<th class="l">發票號碼</th>':""}<th class="l">品項</th><th>原價</th><th>折扣</th><th>折讓</th><th>實收</th>${INV()?"<th>未稅</th><th>稅</th>":""}<th class="l">客層</th></tr></thead><tbody>
-  ${X.all.map(x=>{const k=taxOf(x),v=x.void;return row([[x.no+(v?"（作廢）":""),1],[x.time,1],...(INV()?[[esc([x.inv,x.inv2].filter(Boolean).join("／"))+(x.itype==="3"?"（三聯 "+esc(x.taxId||"")+"）":""),1]]:[]),[x.lines.map(l=>esc(l.name)+"×"+l.qty).join("、"),1],[money(x.sub||x.total)],[x.disc?"−"+money(x.disc)+(x.discTxt?"（"+esc(x.discTxt)+"）":""):""],[x.allow?"−"+money(x.allow):""],[v?"<s>"+money(x.total)+"</s>":money(x.total)],...(INV()?[[v?"":money(k.taxN+k.taxF)],[v?"":money(k.taxT)]]:[]),[x.cust||"",1]])}).join("")||`<tr><td colspan="${INV()?11:8}" class="l">這天沒有交易</td></tr>`}
+  ${X.all.map(x=>{const k=taxOf(x),v=x.void;return row([[x.no+(v?"（作廢）":""),1],[x.time,1],...(INV()?[[esc([x.inv,x.inv2].filter(Boolean).join("／"))+(x.itype==="3"?"（三聯 "+esc(x.taxId||"")+"）":""),1]]:[]),[x.lines.map(l=>esc(l.name)+"×"+l.qty).join("、"),1],[money(x.sub||x.total)],[[x.promo?"優惠 −"+money(x.promo):"",x.disc?"−"+money(x.disc)+(x.discTxt?"（"+esc(x.discTxt)+"）":""):""].filter(Boolean).join("<br>")],[x.allow?"−"+money(x.allow):""],[v?"<s>"+money(x.total)+"</s>":money(x.total)],...(INV()?[[v?"":money(k.taxN+k.taxF)],[v?"":money(k.taxT)]]:[]),[x.cust||"",1]])}).join("")||`<tr><td colspan="${INV()?11:8}" class="l">這天沒有交易</td></tr>`}
   </tbody></table>
   <h2>品項銷售彙總（原價）</h2><table><thead><tr><th class="l">品項</th><th>數量</th><th>金額</th></tr></thead><tbody>${X.items.map(([n,a])=>row([[esc(n),1],[a.qty],[money(a.amt)]])).join("")||'<tr><td colspan="3" class="l">無</td></tr>'}</tbody></table>
   <h2>庫存</h2><table><thead><tr><th class="l">品項</th><th>昨日結存</th><th>進貨</th><th>賣出</th><th>調整</th><th>今日結存</th></tr></thead><tbody>${X.stock.map(r=>row([[esc(r.name),1],[r.open],[r.inn],[r.sold],[(r.adj>0?"+":"")+r.adj],[r.close]])).join("")||'<tr><td colspan="6" class="l">無</td></tr>'}</tbody></table>
@@ -1097,13 +1128,20 @@ function renderMonth(){
   const first=m+"-01",last=fmt(new Date(+m.slice(0,4),+m.slice(5),0)),before=addDay(first,-1),agg={};
   for(const s of ss)for(const id of storeItems(s)){const mv=moves(s,id,first,last),o=stockOf(s,id,before),a=agg[id]=agg[id]||{open:0,inn:0,sold:0,amt:0,adj:0,close:0};
     a.open+=o;a.inn+=mv.inn;a.sold+=mv.sold;a.amt+=mv.amt;a.adj+=mv.adj;a.close+=o+mv.inn-mv.sold+mv.adj}
+  // 實收金額：每筆交易的實收（扣掉優惠、折扣、折讓後）照各列優惠後金額的比例分回品項
+  for(const s of ss)arr(s,"sales").forEach(x=>{if(x.void||x.date<first||x.date>last)return;
+    const raws=x.lines.map(l=>l.net!=null?l.net:l.qty*l.price),S=raws.reduce((a,v)=>a+v,0),k=S?x.total/S:0;
+    x.lines.forEach((l,i)=>{const v=raws[i]*k,put1=(id,amt)=>{const a=agg[id]=agg[id]||{open:0,inn:0,sold:0,amt:0,adj:0,close:0};a.real=(a.real||0)+amt};
+      if(l.parts){const pt=l.parts.reduce((a,p)=>a+(p.amt||0),0);l.parts.forEach(p=>put1(p.id,pt?v*(p.amt||0)/pt:v/l.parts.length))}else put1(l.id,v)})});
   const rows=Object.entries(agg).filter(([,a])=>a.open||a.inn||a.sold||a.adj||a.close).sort((a,b)=>codeOf(a[0]).localeCompare(codeOf(b[0]))||iname(a[0]).localeCompare(iname(b[0])));   // 依料號排列
-  const T={open:0,inn:0,sold:0,amt:0,adj:0,close:0};rows.forEach(([,a])=>{for(const k in T)T[k]+=a[k]});
-  const cells=a=>`<td>${a.open}</td><td>${a.inn}</td><td>${a.sold}</td><td>${money(a.amt)}</td><td class="${a.adj<0?"neg":""}">${a.adj>0?"+":""}${a.adj}</td><td>${a.close}</td>`;
-  $("#moBody").innerHTML=rows.map(([id,a])=>`<tr><td class="l">${esc(iname(id))}</td>${cells(a)}</tr>`).join("")||`<tr><td colspan="7" style="text-align:center">這個月沒有資料</td></tr>`;
+  const T={open:0,inn:0,sold:0,amt:0,real:0,adj:0,close:0};rows.forEach(([,a])=>{a.real=a.real||0;for(const k in T)T[k]+=a[k]});
+  const pct=(v,b)=>b>0?Math.round(v/b*100)+"%":"—";
+  const cells=(a,id)=>{const avg=a.sold?a.real/a.sold:0,lp=id&&CATM[id]?CATM[id].price:0;
+    return `<td>${a.open}</td><td>${a.inn}</td><td>${a.sold}</td><td>${money(a.amt)}</td><td>${money(Math.round(a.real))}</td><td>${id?(a.sold?money(Math.round(avg)):"—"):""}</td><td>${id?(a.sold?pct(avg,lp):"—"):pct(a.real,a.amt)}</td><td class="${a.adj<0?"neg":""}">${a.adj>0?"+":""}${a.adj}</td><td>${a.close}</td>`};
+  $("#moBody").innerHTML=rows.map(([id,a])=>`<tr><td class="l">${esc(iname(id))}</td>${cells(a,id)}</tr>`).join("")||`<tr><td colspan="10" style="text-align:center">這個月沒有資料</td></tr>`;
   $("#moFoot").innerHTML=`<tr><td class="l">合計</td>${cells(T)}</tr>`;
   const sales=ss.flatMap(s=>arr(s,"sales")).filter(x=>!x.void&&x.date>=first&&x.date<=last);
-  $("#moSum").innerHTML=[["原價小計",money(sales.reduce((a,x)=>a+(x.sub||x.total),0))],["折扣",money(sales.reduce((a,x)=>a+(x.disc||0),0))],["折讓",money(sales.reduce((a,x)=>a+(x.allow||0),0))],["實收",money(sales.reduce((a,x)=>a+x.total,0))],["交易筆數",sales.length],
+  $("#moSum").innerHTML=[["原價小計",money(sales.reduce((a,x)=>a+(x.sub||x.total),0))],["組合優惠",money(sales.reduce((a,x)=>a+(x.promo||0),0))],["折扣",money(sales.reduce((a,x)=>a+(x.disc||0),0))],["折讓",money(sales.reduce((a,x)=>a+(x.allow||0),0))],["實收",money(sales.reduce((a,x)=>a+x.total,0))],["交易筆數",sales.length],
     ...(INV()?[["未稅銷售額",money(sales.reduce((a,x)=>{const k=taxOf(x);return a+k.taxN+k.taxF},0))],["營業稅",money(sales.reduce((a,x)=>a+taxOf(x).taxT,0))],["三聯式張數",sales.filter(x=>x.itype==="3").length]]:[])].map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join("");
   $("#cgHead").innerHTML=`<tr><th class="l">客層</th>${ss.map(s=>`<th>${SNAME[s]}</th>`).join("")}${ss.length>1?"<th>合計</th>":""}</tr>`;
   $("#cgBody").innerHTML=[...GROUPS,""].map(g=>{const v=ss.map(s=>sales.filter(x=>x.store===s&&(x.cust||"")===g).length);
@@ -1167,9 +1205,10 @@ function renderSet(){
     if(!TB.tabs[ti].name)toast("記得幫這組取名字，收銀畫面才會出現")});
   // 組合優惠
   const partsTxt=c=>(c.parts||[]).map(p=>(CATM[p.id]?CATM[p.id].code:p.id)+"*"+p.qty).join(", ");
-  $("#cbBody").innerHTML=COMBO.map((c,i)=>`<tr data-i="${i}"><td class="l"><b>${esc(c.code)}</b></td><td class="l"><input type="text" value="${esc(c.name)}" data-k="name" style="width:130px"></td><td><input type="number" value="${c.price}" data-k="price" style="width:70px;text-align:right"></td><td class="l" style="white-space:normal"><input type="text" value="${esc(partsTxt(c))}" data-k="parts" placeholder="103008-003*2" style="width:190px"><br><small style="color:var(--muted)">${(c.parts||[]).map(p=>esc(iname(p.id))+"×"+p.qty).join("、")||"還沒有內容"}</small></td><td><button class="btn" data-cbdel="${i}">刪除</button></td></tr>`).join("")||`<tr><td colspan="5" style="text-align:center">還沒有組合</td></tr>`;
+  renderPromo();
+  $("#cbBody").innerHTML=COMBO.map((c,i)=>`<tr data-i="${i}"><td class="l"><b>${esc(c.code)}</b></td><td class="l"><input type="text" value="${esc(c.name)}" data-k="name" style="width:130px"></td><td><input type="number" value="${c.price}" data-k="price" style="width:70px;text-align:right"></td><td><input type="checkbox" data-k="auto"${c.auto!==false?" checked":""} style="width:20px;height:20px" title="點單品湊滿就自動套用"></td><td class="l" style="white-space:normal"><input type="text" value="${esc(partsTxt(c))}" data-k="parts" placeholder="103008-003*2" style="width:190px"><br><small style="color:var(--muted)">${(c.parts||[]).map(p=>esc(iname(p.id))+"×"+p.qty).join("、")||"還沒有內容"}</small></td><td><button class="btn" data-cbdel="${i}">刪除</button></td></tr>`).join("")||`<tr><td colspan="6" style="text-align:center">還沒有組合</td></tr>`;
   $("#cbBody").querySelectorAll("input").forEach(inp=>inp.onchange=()=>{const i=+inp.closest("tr").dataset.i,list=JSON.parse(JSON.stringify(COMBO)),c=list[i],k=inp.dataset.k;
-    if(k==="name")c.name=inp.value.trim()||c.code;else if(k==="price")c.price=Math.max(0,+inp.value||0);
+    if(k==="name")c.name=inp.value.trim()||c.code;else if(k==="auto")c.auto=inp.checked;else if(k==="price")c.price=Math.max(0,+inp.value||0);
     else{const bad=[];c.parts=inp.value.split(/[,，、\s]+/).filter(Boolean).map(x=>{const [code,q]=x.split(/[*×xX]/);const id=idOf(code.trim());if(!id){bad.push(code);return null}return {id,qty:Math.max(1,parseInt(q)||1)}}).filter(Boolean);
       if(bad.length)toast("找不到料號："+bad.join("、"))}
     COMBO=list;put("picks/_combo",list);setTimeout(renderSet,0)});
@@ -1180,6 +1219,21 @@ function renderSet(){
 $("#optInv").onchange=async()=>{const o={...OPT,inv:$("#optInv").checked};OPT=o;document.body.classList.toggle("noinv",!INV());await put("picks/_opt",o);toast(o.inv?"已開啟發票功能":"已隱藏發票，只算金額")};
 $("#cbAdd").onclick=()=>{let n=1;while(COMBO.some(c=>c.code==="G"+String(n).padStart(2,"0")))n++;const code="G"+String(n).padStart(2,"0");
   const list=[...COMBO,{code,name:"新組合 "+code,price:0,parts:[]}];COMBO=list;put("picks/_combo",list);renderSet()};
+$("#prAdd").onclick=()=>{let n=1;while(PROMO.some(c=>c.code==="Q"+String(n).padStart(2,"0")))n++;const code="Q"+String(n).padStart(2,"0");
+  PROMO=[...PROMO,{code,name:"任選 3 件 399",n:3,price:399,at:150,ids:[]}];put("picks/_promo",PROMO);renderSet()};
+function renderPromo(){
+  const codes=P=>(P.ids||[]).map(id=>CATM[id]?CATM[id].code:id).join(", ");
+  $("#prBody").innerHTML=PROMO.map((P,i)=>{const nAt=+P.at>0?CAT.filter(x=>x.price===+P.at).length:0;
+    return `<tr data-i="${i}"><td class="l"><input type="text" value="${esc(P.name)}" data-k="name" style="width:130px"></td><td><input type="number" value="${P.n}" data-k="n" min="2" style="width:56px;text-align:right"></td><td><input type="number" value="${P.price}" data-k="price" style="width:70px;text-align:right"></td>
+      <td><input type="number" value="${+P.at||""}" data-k="at" placeholder="不限" style="width:70px;text-align:right"><br><small style="color:var(--muted)">${nAt?nAt+" 個品項":""}</small></td>
+      <td class="l" style="white-space:normal"><input type="text" value="${esc(codes(P))}" data-k="ids" list="codeList" placeholder="例 103008-003, 104001-001" style="width:190px"><br><small style="color:var(--muted)">${(P.ids||[]).map(id=>esc(iname(id))).join("、")}</small></td>
+      <td><button class="btn" data-prdel="${i}">刪除</button></td></tr>`}).join("")||`<tr><td colspan="6" style="text-align:center">還沒有任選優惠</td></tr>`;
+  $("#prBody").querySelectorAll("input").forEach(inp=>inp.onchange=()=>{const i=+inp.closest("tr").dataset.i,list=JSON.parse(JSON.stringify(PROMO)),P=list[i],k=inp.dataset.k;
+    if(k==="name")P.name=inp.value.trim()||P.code;else if(k==="n")P.n=Math.max(2,parseInt(inp.value)||2);else if(k==="price")P.price=Math.max(0,+inp.value||0);else if(k==="at")P.at=Math.max(0,+inp.value||0);
+    else{const bad=[];P.ids=inp.value.split(/[,，、\s]+/).filter(Boolean).map(c=>{const id=idOf(c.trim());if(!id)bad.push(c);return id}).filter(Boolean);if(bad.length)toast("找不到料號："+bad.join("、"))}
+    PROMO=list;put("picks/_promo",list);setTimeout(renderSet,0)});
+  $("#prBody").querySelectorAll("[data-prdel]").forEach(b=>{let armed=false;b.onclick=()=>{if(!armed){armed=true;b.textContent="再按一次確認";return}PROMO=PROMO.filter((_,i)=>i!==+b.dataset.prdel);put("picks/_promo",PROMO);renderSet()}});
+}
 const STAFF_byLogin=l=>Object.entries(STAFF).filter(([k,x])=>x.login===l);
 // 用第二個 Firebase 連線建立帳號，擁有者自己不會被登出；同一個帳號名稱重設密碼時會用新的登入 email（帳號.r2 …）
 async function mkAuthUser(login,pw){
