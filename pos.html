@@ -60,6 +60,8 @@ main{padding-block:10px 40px}
 .cart th:nth-child(2),.cart td:nth-child(2){text-align:left}
 .cart td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line)}
 .cart tr.sel td{background:var(--good-soft)}
+.cart tr.deal.maybe td{color:var(--muted)}
+#pmList{display:flex;flex-direction:column;gap:6px}.pmRow{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:1.1rem}.pmRow input{width:24px;height:24px}.pmRow span{flex:1}
 .cart tr.deal td{color:var(--bad,#c0392b);font-size:.9em;padding-top:3px;padding-bottom:3px}
 .cart tbody tr{cursor:pointer}
 .cartbox{min-height:220px;max-height:44vh;overflow:auto}
@@ -421,12 +423,12 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
         
     </div></details>
     <details class="fold" data-fold="組合優惠"><summary>組合優惠</summary><div class="foldbody">
-        <p class="hint">例如「爆米花 2 包 90 元」。內容用「料號*數量」，多項用逗號隔開。賣出時會扣每一項的庫存，四間門市共用。勾「自動套用」的組合，收銀時照平常點單品，湊滿就自動算優惠價；也可以照舊把組合放在分頁格子直接點。</p>
-        <div class="tbl"><table><thead><tr><th class="l">代碼</th><th class="l">名稱</th><th>售價</th><th>自動<br>套用</th><th class="l">內容</th><th></th></tr></thead><tbody id="cbBody"></tbody></table></div>
+        <p class="hint">例如「爆米花 2 包 90 元」。內容用「料號*數量」，多項用逗號隔開。賣出時會扣每一項的庫存，四間門市共用。勾「結帳時詢問」的組合，收銀時照平常點單品，湊滿時按結帳會先問要不要用這個優惠；也可以照舊把組合放在分頁格子直接點。</p>
+        <div class="tbl"><table><thead><tr><th class="l">代碼</th><th class="l">名稱</th><th>售價</th><th>結帳時<br>詢問</th><th class="l">內容</th><th></th></tr></thead><tbody id="cbBody"></tbody></table></div>
         <button class="btn primary" id="cbAdd" style="margin-top:8px">新增組合</button>
     </div></details>
     <details class="fold" data-fold="任選優惠"><summary>任選優惠（任選 N 件 X 元）</summary><div class="foldbody">
-        <p class="hint">例如「150 元的品項任選 3 件 399」。適用商品＝「原價等於」這個價錢的品項，加上「指定料號」的品項（兩個可以只填一個；料號用逗號隔開）。收銀時照平常點商品，湊滿件數就自動套用，先讓比較貴的套優惠；買 4 件就 3 件套優惠、1 件原價。四間門市共用。</p>
+        <p class="hint">例如「150 元的品項任選 3 件 399」。適用商品＝「原價等於」這個價錢的品項，加上「指定料號」的品項（兩個可以只填一個；料號用逗號隔開）。收銀時照平常點商品，湊滿件數時按結帳會先問要不要用，先讓比較貴的套優惠；買 4 件就 3 件套優惠、1 件原價。四間門市共用。</p>
         <div class="tbl"><table><thead><tr><th class="l">名稱</th><th>任選幾件</th><th>優惠價</th><th>原價等於</th><th class="l">指定料號</th><th></th></tr></thead><tbody id="prBody"></tbody></table></div>
         <button class="btn primary" id="prAdd" style="margin-top:8px">新增任選優惠</button>
     </div></details>
@@ -447,6 +449,11 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
   <div class="invonly"><div class="pay" id="pyInv2Row" hidden><span>第 2 張（免稅）發票號碼</span><b><input type="text" id="pyInv2" placeholder="可之後再補" style="width:100%;text-align:right;font-size:1rem;text-transform:uppercase" autocomplete="off"></b></div></div>
   <div class="quick" id="pyQuick"></div>
   <div class="row pyAct"><span class="due">應收 <span id="pyDue2">0</span></span><button class="btn" id="pyCancel">返回</button><button class="btn good" id="pyDone" style="flex:1 1 140px;padding:12px;font-size:1.1rem">完成交易</button></div>
+</div></div>
+<div class="modal" id="promoModal" hidden><div class="box">
+  <h2>這一單可以用優惠</h2><p class="hint" style="margin:0">要用的打勾，不用的取消勾選。</p>
+  <div id="pmList"></div>
+  <div class="row"><button class="btn" id="pmBack">返回</button><button class="btn" id="pmNo">都不用</button><button class="btn good" id="pmYes" style="flex:1;padding:12px;font-size:1.1rem">套用勾選的優惠</button></div>
 </div></div>
 <div class="modal" id="invModal" hidden><div class="box"><div id="invBody"></div><button class="btn" id="invClose">關閉</button></div></div>
 <div class="toast" id="toast" hidden></div>
@@ -784,6 +791,8 @@ function invRef(lines,type,taxId,title){
 
 
 /* ---------- 收銀 ---------- */
+let promoOk=new Set(),promoNo=new Set();   // 這一單已同意／不要的優惠代碼
+const newOrder=()=>{promoOk=new Set();promoNo=new Set()};
 let cart=[],sel=-1,buf="",cat="t:0",cust="",posStore=null;
 let tabSel=0;
 function renderPos(){
@@ -791,7 +800,7 @@ function renderPos(){
   const T=today(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1;
   const storeCtl=isStaff()?`<select id="posStore">${STORES.map(s=>`<option value="${s[0]}"${s[0]===posStore?" selected":""}>${s[1]}</option>`).join("")}</select>`:`<b>${SNAME[posStore]}</b>`;
   $("#info").innerHTML=`<span>門市 ${storeCtl}</span><span>日期 <b>${T}</b>${isClosed(posStore,T)?' <span class="pill bad">今天已關帳</span>':""}</span><span>下一筆序號 <b>${no}</b></span><span>收銀 <b>${esc(ME.name)}</b></span>`;
-  const ps=$("#posStore");if(ps)ps.onchange=e=>{posStore=e.target.value;try{localStorage.setItem("jxcpos-store",posStore)}catch(x){}cart=[];sel=-1;renderPos()};
+  const ps=$("#posStore");if(ps)ps.onchange=e=>{posStore=e.target.value;try{localStorage.setItem("jxcpos-store",posStore)}catch(x){}newOrder();cart=[];sel=-1;renderPos()};
   const shown=new Set(PICKS[posStore]||[]);
   const TB=tabsOf(posStore),ctab=TB.tabs.map((x,i)=>[x,i]).filter(([x])=>tabUsed(x));
   const autoC=(TB.hideCat&&ctab.length)?[]:[...new Set(CAT.filter(x=>shown.has(x.id)).map(x=>x.cat))];
@@ -823,15 +832,15 @@ function comboParts(c){const tot=c.parts.reduce((a,p)=>a+(CATM[p.id]?CATM[p.id].
     return {id:p.id,name:iname(p.id),qty:p.qty,amt:share/1}})}
 // 自動優惠：購物車裡的單品湊滿「組合優惠」（有勾自動）或「任選優惠」就自動套用。
 // 回傳 deals（套用了哪些、省多少）、cov/net（每個品項被優惠吃到幾件、那幾件分到多少錢），月報的成交價靠這個算。
-function promoPlan(lines){
+function promoPlan(lines,only){   // only：只算這些優惠代碼（Set）；不給就全部算
   const pr=id=>CATM[id]?CATM[id].price||0:0,avail={},cov={},net={},deals=[];
   lines.forEach(l=>{if(!l.parts)avail[l.id]=(avail[l.id]||0)+l.qty});
   const take=(id,q,amt)=>{avail[id]-=q;cov[id]=(cov[id]||0)+q;net[id]=(net[id]||0)+amt};
-  const combos=COMBO.filter(c=>c.auto!==false&&c.parts&&c.parts.length).map(c=>({c,raw:c.parts.reduce((a,p)=>a+pr(p.id)*p.qty,0)})).filter(o=>o.raw>o.c.price)
+  const combos=COMBO.filter(c=>c.auto!==false&&c.parts&&c.parts.length&&(!only||only.has(c.code))).map(c=>({c,raw:c.parts.reduce((a,p)=>a+pr(p.id)*p.qty,0)})).filter(o=>o.raw>o.c.price)
     .sort((a,b)=>(b.raw-b.c.price)-(a.raw-a.c.price));
   for(const {c,raw} of combos){const t=Math.min(...c.parts.map(p=>Math.floor((avail[p.id]||0)/p.qty)));if(!(t>0))continue;
     comboParts(c).forEach(p=>take(p.id,p.qty*t,p.amt*t));deals.push({code:c.code,name:c.name,times:t,save:(raw-c.price)*t})}
-  for(const P of PROMO){const n=+P.n,price=+P.price;if(!(n>=2&&price>0))continue;
+  for(const P of PROMO){const n=+P.n,price=+P.price;if(!(n>=2&&price>0)||only&&!only.has(P.code))continue;
     const ok=id=>(P.ids||[]).includes(id)||(+P.at>0&&pr(id)===+P.at),units=[];
     Object.keys(avail).forEach(id=>{if(ok(id))for(let i=0;i<avail[id];i++)units.push(id)});
     units.sort((a,b)=>pr(b)-pr(a));   // 先讓貴的套優惠，對客人最划算
@@ -854,9 +863,10 @@ function fitPos(){const el=document.querySelector(".pos");if(!el)return;
   const over=document.documentElement.scrollHeight-window.innerHeight;if(over>0)el.style.setProperty("--posH",Math.max(560,h-over)+"px")}
 window.addEventListener("resize",fitPos);portraitMQ.addEventListener?.("change",fitPos);
 function renderCart(){setTimeout(fitPos,0);
-  const pl=promoPlan(cart);
+  const pl=promoPlan(cart,promoOk),hint=promoPlan(cart,new Set(promoAvail().filter(c=>!promoOk.has(c)&&!promoNo.has(c)))).deals;
   $("#cartBody").innerHTML=cart.map((l,i)=>`<tr data-i="${i}" class="${i===sel?"sel":""}"><td>${i+1}</td><td>${esc(l.name)}</td><td>${l.price}</td><td>${l.qty}</td><td>${money(l.qty*l.price)}</td></tr>`).join("")
-    +pl.deals.map(d=>`<tr class="deal"><td></td><td>優惠：${esc(d.name)}${d.times>1?" ×"+d.times:""}</td><td></td><td></td><td class="neg">−${money(d.save)}</td></tr>`).join("");
+    +pl.deals.map(d=>`<tr class="deal"><td></td><td>優惠：${esc(d.name)}${d.times>1?" ×"+d.times:""}</td><td></td><td></td><td class="neg">−${money(d.save)}</td></tr>`).join("")
+    +hint.map(d=>`<tr class="deal maybe"><td></td><td>可用優惠：${esc(d.name)}（結帳時詢問）</td><td></td><td></td><td>−${money(d.save)}</td></tr>`).join("");
   $("#cartEmpty").hidden=cart.length>0;
   $("#cartBody").querySelectorAll("tr[data-i]").forEach(tr=>tr.onclick=()=>{sel=+tr.dataset.i;renderCart()});
   $("#cartTotal").textContent=money(due()-pl.save);$("#keyBuf").textContent=buf;
@@ -870,12 +880,13 @@ document.querySelectorAll(".keys [data-k]").forEach(b=>b.onclick=()=>{const k=b.
 $("#up").onclick=()=>{if(cart.length){sel=Math.max(0,sel-1);renderCart()}};
 $("#down").onclick=()=>{if(cart.length){sel=Math.min(cart.length-1,sel+1);renderCart()}};
 $("#remove").onclick=()=>{if(sel>=0){cart.splice(sel,1);sel=Math.min(sel,cart.length-1);renderCart()}};
-$("#restart").onclick=()=>{cart=[];sel=-1;buf="";cust="";renderCart()};
+$("#restart").onclick=()=>{newOrder();cart=[];sel=-1;buf="";cust="";renderCart()};
 document.querySelectorAll("#cust [data-g]").forEach(b=>b.onclick=()=>{cust=cust===b.dataset.g?"":b.dataset.g;renderCart()});
 /* ---------- 結帳折扣與折讓：折扣＝小計乘幾 %，折讓＝再直接減多少元。
    品項原價照記，交易記 sub 小計、disc 折扣金額、discTxt（例「90%」）、allow 折讓金額、total 實收 ---------- */
 let disc={rate:100,off:0};
-const promoSave=()=>promoPlan(cart).save,base=()=>due()-promoSave();   // 自動優惠後
+const promoAvail=()=>promoPlan(cart).deals.map(d=>d.code);   // 這一單湊得到的優惠
+const promoSave=()=>promoPlan(cart,promoOk).save,base=()=>due()-promoSave();   // 自動優惠後
 const afterPct=()=>Math.round(base()*disc.rate/100);
 const allowAmt=()=>Math.min(disc.off,afterPct());
 const payDue=()=>afterPct()-allowAmt();
@@ -899,7 +910,13 @@ const pm=$("#payModal"),pyCash=$("#pyCash");
 function fitPay(){const v=window.visualViewport;if(!v)return;pm.style.setProperty("--vvh",v.height+"px");pm.style.top=v.offsetTop+"px"}
 if(window.visualViewport){visualViewport.addEventListener("resize",fitPay);visualViewport.addEventListener("scroll",fitPay)}
 pm.addEventListener("focusin",e=>{if(/INPUT/.test(e.target.tagName))setTimeout(()=>{fitPay();e.target.scrollIntoView({block:"nearest"})},300)});
-$("#checkout").onclick=()=>{
+// 湊到優惠時先問要不要用（每種優惠一個勾選，預設勾），問過的這一單不再問
+function askPromo(then){const ask=promoPlan(cart,new Set(promoAvail().filter(c=>!promoOk.has(c)&&!promoNo.has(c)))).deals;if(!ask.length)return then();
+  const m=$("#promoModal");$("#pmList").innerHTML=ask.map(d=>`<label class="pmRow"><input type="checkbox" value="${esc(d.code)}" checked><span>${esc(d.name)}${d.times>1?" ×"+d.times:""}</span><b class="neg">−${money(d.save)}</b></label>`).join("");
+  const done=use=>{m.hidden=true;$("#pmList").querySelectorAll("input").forEach(i=>(use&&i.checked?promoOk:promoNo).add(i.value));renderCart();then()};
+  $("#pmYes").onclick=()=>done(true);$("#pmNo").onclick=()=>done(false);$("#pmBack").onclick=()=>{m.hidden=true};m.hidden=false}
+$("#checkout").onclick=()=>{if(cart.length&&!isClosed(posStore,today()))return askPromo(openPay);openPay()};
+function openPay(){
   if(!cart.length){toast("還沒有點商品");return}
   if(isClosed(posStore,today())){toast("今天已經關帳，要請管理者到「日結關帳」重新開帳才能再結帳");return}
   disc={rate:100,off:0};$("#pyRate").value="";$("#pyOff").value="";$("#pyFinal").value="";
@@ -933,11 +950,11 @@ $("#pyDone").onclick=async()=>{
   if(inv&&inv===inv2){toast("兩張發票的號碼不能一樣");return}
   for(const v of [inv,inv2])if(v){const dup=findInv(v);if(dup){toast(`發票號碼 ${v} 已經用在 ${SNAME[dup.store]} ${dup.date.slice(5)} 第 ${dup.no} 筆`);return}}
   const after=payDue(),k=discTax(cart,after);
-  const PL=promoPlan(cart),T=today(),n=new Date(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1,id=newId();
+  const PL=promoPlan(cart,promoOk),T=today(),n=new Date(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1,id=newId();
   const sale={id,store:posStore,date:T,time:pad(n.getHours())+":"+pad(n.getMinutes()),no,lines:(()=>{const nt=lineNets(cart,PL);return cart.map((l,i)=>nt[i]!==l.qty*l.price?{...l,net:nt[i]}:{...l})})(),sub:due(),promo:PL.save,deals:PL.deals,disc:base()-afterPct(),discTxt:discTxt(),allow:allowAmt(),total:after,cust,inv,inv2,itype:pyType,taxId:pyType==="3"?taxId:"",title:pyType==="3"?$("#pyTitle").value.trim():"",taxN:k.net,taxT:k.tax,taxF:k.F,void:false,by:ME.name,email:ME.email};
   paying=true;const ok=await put(`stores/${posStore}/sales/${id}`,sale);paying=false;
   if(!ok)return;
-  pm.hidden=true;cart=[];sel=-1;buf="";cust="";dirty=false;toast(`第 ${no} 筆交易完成`);renderPos();
+  pm.hidden=true;newOrder();cart=[];sel=-1;buf="";cust="";dirty=false;toast(`第 ${no} 筆交易完成`);renderPos();
 };
 function findInv(v,exceptId,exceptKey){for(const s of myStores())for(const x of arr(s,"sales")){if(x.id===exceptId){const o=exceptKey==="inv"?"inv2":"inv";if(x[o]===v)return x;continue}if(x.inv===v||x.inv2===v)return x}return null}
 
@@ -1206,7 +1223,7 @@ function renderSet(){
   // 組合優惠
   const partsTxt=c=>(c.parts||[]).map(p=>(CATM[p.id]?CATM[p.id].code:p.id)+"*"+p.qty).join(", ");
   renderPromo();
-  $("#cbBody").innerHTML=COMBO.map((c,i)=>`<tr data-i="${i}"><td class="l"><b>${esc(c.code)}</b></td><td class="l"><input type="text" value="${esc(c.name)}" data-k="name" style="width:130px"></td><td><input type="number" value="${c.price}" data-k="price" style="width:70px;text-align:right"></td><td><input type="checkbox" data-k="auto"${c.auto!==false?" checked":""} style="width:20px;height:20px" title="點單品湊滿就自動套用"></td><td class="l" style="white-space:normal"><input type="text" value="${esc(partsTxt(c))}" data-k="parts" placeholder="103008-003*2" style="width:190px"><br><small style="color:var(--muted)">${(c.parts||[]).map(p=>esc(iname(p.id))+"×"+p.qty).join("、")||"還沒有內容"}</small></td><td><button class="btn" data-cbdel="${i}">刪除</button></td></tr>`).join("")||`<tr><td colspan="6" style="text-align:center">還沒有組合</td></tr>`;
+  $("#cbBody").innerHTML=COMBO.map((c,i)=>`<tr data-i="${i}"><td class="l"><b>${esc(c.code)}</b></td><td class="l"><input type="text" value="${esc(c.name)}" data-k="name" style="width:130px"></td><td><input type="number" value="${c.price}" data-k="price" style="width:70px;text-align:right"></td><td><input type="checkbox" data-k="auto"${c.auto!==false?" checked":""} style="width:20px;height:20px" title="點單品湊滿時，結帳會詢問要不要用"></td><td class="l" style="white-space:normal"><input type="text" value="${esc(partsTxt(c))}" data-k="parts" placeholder="103008-003*2" style="width:190px"><br><small style="color:var(--muted)">${(c.parts||[]).map(p=>esc(iname(p.id))+"×"+p.qty).join("、")||"還沒有內容"}</small></td><td><button class="btn" data-cbdel="${i}">刪除</button></td></tr>`).join("")||`<tr><td colspan="6" style="text-align:center">還沒有組合</td></tr>`;
   $("#cbBody").querySelectorAll("input").forEach(inp=>inp.onchange=()=>{const i=+inp.closest("tr").dataset.i,list=JSON.parse(JSON.stringify(COMBO)),c=list[i],k=inp.dataset.k;
     if(k==="name")c.name=inp.value.trim()||c.code;else if(k==="auto")c.auto=inp.checked;else if(k==="price")c.price=Math.max(0,+inp.value||0);
     else{const bad=[];c.parts=inp.value.split(/[,，、\s]+/).filter(Boolean).map(x=>{const [code,q]=x.split(/[*×xX]/);const id=idOf(code.trim());if(!id){bad.push(code);return null}return {id,qty:Math.max(1,parseInt(q)||1)}}).filter(Boolean);
