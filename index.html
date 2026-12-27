@@ -627,6 +627,8 @@ function renderForecast(){
   <tbody id="fcBody">${rows.map(x=>`<tr><td class="mono">${esc(x.i.code)}</td><td>${esc(x.i.name)}</td><td>${x.i.type}</td><td class="n">${fmt(x.st.bal)}</td><td class="n">${fmt(x.r.in)}</td><td class="n">${fmt(x.r.out)}</td><td class="n">${fmt(x.r.bal)}</td><td class="n">${x.avg?x.avg.toFixed(1):'0'}</td><td class="n">${fmt(x.cur)}</td><td class="n">${x.cur<=0?'<span class="pill bad">缺貨</span>':x.left==null?'—':x.left<fc.days?`<span class="pill warn">${x.left} 天</span>`:x.left+' 天'}</td><td class="n">${x.need?`<b>${fmt(x.need)}</b> ${esc(x.i.unit)}`:'—'}</td></tr>`).join('')}</tbody></table></div>`;
   const q=$('#fc-q');if(q&&q.value)q.dispatchEvent(new Event('input',{bubbles:true}));
 }
+document.addEventListener('change',e=>{if(!e.target.classList.contains('btax'))return;if(!can('items')&&!can('bom'))return;const it=S.items.find(x=>x.id===e.target.dataset.id);if(!it)return;
+  if(e.target.checked)it.tax=true;else delete it.tax;save();render();toast(it.name+(it.tax?' 設為應稅':' 取消應稅'))});
 document.addEventListener('change',e=>{if(page!=='home')return;const id=e.target.id;
   if(id==='fc-from')fc.from=e.target.value;else if(id==='fc-to')fc.to=e.target.value;else if(id==='fc-days')fc.days=Math.max(1,+e.target.value||30);else if(id==='fc-only')fc.only=e.target.checked;else return;
   if(fc.from>fc.to){toast('開始日期不能晚於結束日期');return}renderForecast()});
@@ -1868,16 +1870,19 @@ function bomRow(sel,qty){return `<div class="line noprice"><label class="f">半�
 function bomCost(id,seen=[]){const b=S.bom[id];const it=item(id);
   if(!b||!b.length||seen.includes(id))return {c:+it.cost||0,miss:it.cost==null||it.cost===''?[it.name]:[]};
   let c=0,miss=[];b.forEach(x=>{const r=bomCost(x.item,[...seen,id]);c+=r.c*x.qty;miss.push(...r.miss)});return {c,miss:[...new Set(miss)]}}
+// 勾「應稅」的成品：出貨價含 5% 營業稅，毛利用未稅價（出貨價÷1.05）算
+const netPrice=i=>i.price?(i.tax?i.price/1.05:+i.price):0;
 function bomPageHTML(){
-  const BCOLS=[['code','料號',i=>i.code],['name','品名',i=>i.name],['bom','BOM 內容（依材料數）',i=>(S.bom[i.id]||[]).length,1],['cost','BOM 成本',i=>S.bom[i.id]?bomCost(i.id).c:-1,1],['price','出貨價',i=>+i.price||0,1],['gm','毛利率',i=>{const c=bomCost(i.id).c;return S.bom[i.id]&&i.price?(i.price-c)/i.price:-9},1],['act',null]];
+  const BCOLS=[['code','料號',i=>i.code],['name','品名',i=>i.name],['bom','BOM 內容（依材料數）',i=>(S.bom[i.id]||[]).length,1],['cost','BOM 成本',i=>S.bom[i.id]?bomCost(i.id).c:-1,1],['price','出貨價',i=>+i.price||0,1],['tax','應稅',i=>i.tax?1:0,1],['gm','毛利率',i=>{const c=bomCost(i.id).c,n=netPrice(i);return S.bom[i.id]&&n?(n-c)/n:-9},1],['act',null]];
   const list=sortBy(S.items.filter(i=>!i.off&&(i.type==='成品'||i.type==='客製')||S.bom[i.id]),'bom',BCOLS);const has=list.filter(i=>S.bom[i.id]).length;
   return `<div><h2>BOM 設定</h2><p class="lead">每個成品是用哪些半成品和包材做的。生產單按「依 BOM 自動帶入領料」就會照這裡算。${can('bom')?'':'目前是一般人員，只能查看；要修改請切換成管理者。'}</p></div>
   <section class="panel">
     <div class="row between"><b>${list.length} 個成品，${has} 個已設定 BOM</b><span class="row"><button type="button" class="btn small" id="bomCostX">匯出成本 Excel</button><input id="bq" class="rowfilter" data-target="#bomBody" placeholder="搜尋料號或品名" style="max-width:260px"></span></div>
-    <p class="hint">BOM 成本＝每樣材料的進貨價 × 用量加總；材料本身有 BOM 的會再往下算。標「缺進價」的表示有材料沒填進貨價，成本會偏低，到品項清單補上就會更新。</p>
+    <p class="hint">BOM 成本＝每樣材料的進貨價 × 用量加總；材料本身有 BOM 的會再往下算。勾「應稅」的成品，毛利率用未稅價（出貨價÷1.05）算。標「缺進價」的表示有材料沒填進貨價，成本會偏低，到品項清單補上就會更新。</p>
     <div class="tablebox"><table><thead><tr>${sortTh('bom',BCOLS)}</tr></thead><tbody id="bomBody">${list.map(i=>{const b=S.bom[i.id]||[];
-      return `<tr><td class="mono">${esc(i.code)}</td><td>${esc(i.name)}</td><td style="white-space:normal">${b.length?esc(b.map(c=>item(c.item).name+' ×'+c.qty).join('、')):'<span class="pill warn">未設定</span>'}</td>${(()=>{if(!b.length)return '<td></td><td class="n">'+(i.price!=null?fmt(i.price):'')+'</td><td></td>';const r=bomCost(i.id),gm=i.price?(i.price-r.c)/i.price:null;
-        return `<td class="n">${money(r.c)}${r.miss.length?` <span class="pill warn" title="沒有進貨價：${esc(r.miss.join('、'))}">缺進價 ${r.miss.length}</span>`:''}</td><td class="n">${i.price!=null?fmt(i.price):''}</td><td class="n">${gm==null?'':`<span class="${gm<0?'neg':''}">${Math.round(gm*100)}%</span>`}</td>`})()}<td><button type="button" class="btn small obom" data-id="${i.id}">${can('bom')?(b.length?'修改':'＋ 設定'):'查看'}</button></td></tr>`}).join('')}</tbody></table></div>
+      return `<tr><td class="mono">${esc(i.code)}</td><td>${esc(i.name)}</td><td style="white-space:normal">${b.length?esc(b.map(c=>item(c.item).name+' ×'+c.qty).join('、')):'<span class="pill warn">未設定</span>'}</td>${(()=>{const tx=`<td style="text-align:center"><input type="checkbox" class="btax" data-id="${i.id}" ${i.tax?'checked':''} ${can('items')||can('bom')?'':'disabled'} aria-label="應稅"></td>`;
+        if(!b.length)return '<td></td><td class="n">'+(i.price!=null?fmt(i.price):'')+'</td>'+tx+'<td></td>';const r=bomCost(i.id),np=netPrice(i),gm=np?(np-r.c)/np:null;
+        return `<td class="n">${money(r.c)}${r.miss.length?` <span class="pill warn" title="沒有進貨價：${esc(r.miss.join('、'))}">缺進價 ${r.miss.length}</span>`:''}</td><td class="n">${i.price!=null?fmt(i.price):''}${i.tax&&i.price?`<div class="hint">未稅 ${money(np)}</div>`:''}</td>${tx}<td class="n">${gm==null?'':`<span class="${gm<0?'neg':''}">${Math.round(gm*100)}%</span>`}</td>`})()}<td><button type="button" class="btn small obom" data-id="${i.id}">${can('bom')?(b.length?'修改':'＋ 設定'):'查看'}</button></td></tr>`}).join('')}</tbody></table></div>
   </section>`;
 }
 function openBom(id){
@@ -1895,9 +1900,9 @@ function openBom(id){
 document.addEventListener('click',e=>{
   const ob=e.target.closest('.obom');if(ob){openBom(ob.dataset.id);return}
   if(e.target.id==='bomCostX'){loadXLSX().then(X=>{const L=S.items.filter(i=>S.bom[i.id]&&!i.off).sort((a,b)=>a.code.localeCompare(b.code));
-    const rows=[];L.forEach(i=>{const r=bomCost(i.id);rows.push({料號:i.code,品名:i.name,材料:'',用量:'',材料單價:'',小計:'',BOM成本:Math.round(r.c*100)/100,出貨價:i.price??'',毛利率:i.price?Math.round((i.price-r.c)/i.price*1000)/10+'%':'',缺進價:r.miss.join('、')});
-      S.bom[i.id].forEach(x=>{const m=item(x.item),u=bomCost(x.item).c;rows.push({料號:'',品名:'',材料:m.code+' '+m.name,用量:x.qty,材料單價:Math.round(u*100)/100,小計:Math.round(u*x.qty*100)/100,BOM成本:'',出貨價:'',毛利率:'',缺進價:''})})});
-    const ws=X.utils.json_to_sheet(rows);ws['!cols']=[{wch:12},{wch:28},{wch:34},{wch:8},{wch:10},{wch:10},{wch:10},{wch:8},{wch:8},{wch:30}];const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'成本');
+    const rows=[];L.forEach(i=>{const r=bomCost(i.id);rows.push({料號:i.code,品名:i.name,材料:'',用量:'',材料單價:'',小計:'',BOM成本:Math.round(r.c*100)/100,出貨價:i.price??'',應稅:i.tax?'是':'',未稅出貨價:i.price?Math.round(netPrice(i)*100)/100:'',毛利率:netPrice(i)?Math.round((netPrice(i)-r.c)/netPrice(i)*1000)/10+'%':'',缺進價:r.miss.join('、')});
+      S.bom[i.id].forEach(x=>{const m=item(x.item),u=bomCost(x.item).c;rows.push({料號:'',品名:'',材料:m.code+' '+m.name,用量:x.qty,材料單價:Math.round(u*100)/100,小計:Math.round(u*x.qty*100)/100,BOM成本:'',出貨價:'',應稅:'',未稅出貨價:'',毛利率:'',缺進價:''})})});
+    const ws=X.utils.json_to_sheet(rows);ws['!cols']=[{wch:12},{wch:28},{wch:34},{wch:8},{wch:10},{wch:10},{wch:10},{wch:8},{wch:6},{wch:10},{wch:8},{wch:30}];const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'成本');
     X.writeFile(wb,'成品成本-'+today().replace(/-/g,'')+'.xlsx')}).catch(()=>toast('Excel 元件載入失敗，請確認網路'));return}
   if(e.target.id==='bomAdd'){$('#bomLines').insertAdjacentHTML('beforeend',bomRow('',''));return}
   const rm=e.target.closest('.brm');if(rm){rm.closest('.line').remove();return}
