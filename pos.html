@@ -411,7 +411,8 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
         <p class="hint">先點上面 1～10 選一組，取名字（例：茶葉、茶包、果乾），再在格子輸入料號（例：103008-003）或組合代碼（例：G01）。收銀畫面會照這個順序和位置排；有名字又有填格子的組才會出現。同一個商品可以放在好幾組。</p>
         <div class="row" id="tabPick" style="flex-wrap:wrap;gap:4px"></div>
         <div class="row" style="margin:8px 0"><label style="flex:1 1 200px">這組的名字 <input type="text" id="tabName" maxlength="12" placeholder="例：茶包"></label>
-          <button class="btn" id="tabClear">清空這組</button><button class="btn" id="tabCopy">複製全部分頁到其他門市</button></div>
+          <button class="btn" id="tabUp">← 往前移</button><button class="btn" id="tabDn">往後移 →</button><button class="btn" id="tabClear">清空這組</button></div>
+        <div class="row" style="margin:0 0 8px;flex-wrap:wrap;gap:6px"><span>把這組複製到</span><select id="tabTo"></select><button class="btn" id="tabCopy1">複製這組</button><span style="flex:1"></span><button class="btn" id="tabCopy">複製全部分頁到其他門市</button></div>
         <div class="favgrid" id="favGrid"></div>
         <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="tabHide" style="width:18px;height:18px"><span>收銀畫面只顯示自訂分頁（不顯示進銷存的自動分類）</span></label>
         <datalist id="codeList"></datalist>
@@ -1146,6 +1147,17 @@ function renderSet(){
   $("#tabPick").querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tabSel=+b.dataset.tab;renderSet()});
   $("#tabName").value=TB.tabs[ti].name;$("#tabName").onchange=()=>{TB.tabs[ti].name=$("#tabName").value.trim();saveTabs();renderSet()};
   $("#tabHide").checked=TB.hideCat;$("#tabHide").onchange=()=>{TB.hideCat=$("#tabHide").checked;saveTabs();toast(TB.hideCat?"收銀畫面只顯示自訂分頁":"收銀畫面也顯示自動分類")};
+  // 調整順序：跟前一組／後一組對調，收銀畫面的分頁順序跟著變
+  const mv=d=>{const j=ti+d;if(j<0||j>=NTAB)return;[TB.tabs[ti],TB.tabs[j]]=[TB.tabs[j],TB.tabs[ti]];tabSel=j;saveTabs();renderSet()};
+  $("#tabUp").onclick=()=>mv(-1);$("#tabDn").onclick=()=>mv(1);$("#tabUp").disabled=ti===0;$("#tabDn").disabled=ti===NTAB-1;
+  // 只複製這一組：對方有同名的組就取代，沒有就放進第一個空的組
+  {const sel=$("#tabTo"),keep=sel.value,others=STORES.filter(([k])=>k!==s);
+    sel.innerHTML=others.map(([k,n])=>`<option value="${k}">${n}</option>`).join("")+`<option value="*">其他 ${others.length} 間門市</option>`;if(keep&&[...sel.options].some(o=>o.value===keep))sel.value=keep;
+    $("#tabCopy1").onclick=async()=>{const src=TB.tabs[ti];if(!tabUsed(src)){toast("這組還沒有名字或格子，不用複製");return}
+      const done=[],full=[];
+      for(const k of sel.value==="*"?others.map(o=>o[0]):[sel.value]){const T2=tabsOf(k);let j=T2.tabs.findIndex(x=>x.name.trim()===src.name.trim());if(j<0)j=T2.tabs.findIndex(x=>!tabUsed(x));
+        if(j<0){full.push(SNAME[k]);continue}T2.tabs[j]=JSON.parse(JSON.stringify(src));TABS[k]=T2;await put("picks/tabs_"+k,T2);done.push(SNAME[k]+" 第 "+(j+1)+" 組")}
+      toast((done.length?"已複製「"+src.name+"」到 "+done.join("、"):"")+(full.length?(done.length?"；":"")+full.join("、")+" 10 組都滿了，請先清空一組":""))}}
   {const b=$("#tabClear");let armed=false;b.onclick=()=>{if(!armed){armed=true;b.textContent="再按一次確認清空";return}TB.tabs[ti]={name:"",cells:Array(NCELL).fill("")};saveTabs();renderSet()}}
   {const b=$("#tabCopy");let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次：蓋掉其他 3 間門市的分頁";return}
     for(const [k] of STORES)if(k!==s){TABS[k]=JSON.parse(JSON.stringify(TB));await put("picks/tabs_"+k,TABS[k])}toast("已複製到其他門市");renderSet()}}
