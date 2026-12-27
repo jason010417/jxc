@@ -157,6 +157,11 @@ main{padding-block:10px 40px}
 .btn3{border:2px dashed var(--key);background:var(--surface);color:var(--key);border-radius:8px;padding:10px;font-weight:700}
 .btn3[aria-pressed="true"]{border-style:solid;background:var(--key);color:#fff}
 .modal h2{margin:0;font-size:1.2rem}
+/* 結帳視窗：貼齊上方、高度跟著螢幕鍵盤縮，完成交易固定在視窗底部 */
+#payModal{align-items:flex-start;padding:8px;bottom:auto;height:var(--vvh,100%)}
+#payModal .box{max-height:100%;padding:12px 14px 0;gap:8px}
+#payModal .pyAct{position:sticky;bottom:0;background:var(--surface);padding:8px 0 12px;margin-top:auto;border-top:1px solid var(--line);align-items:center}
+#payModal .pyAct .due{font-size:1.25rem;font-weight:700;margin-right:auto;font-variant-numeric:tabular-nums}
 .pay{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:1.1rem;font-variant-numeric:tabular-nums}
 .pay b{text-align:right;font-size:1.4rem}
 .quick{display:flex;flex-wrap:wrap;gap:6px}
@@ -434,7 +439,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
   <div class="pay invonly"><span id="pyInvLbl">發票號碼</span><b><input type="text" id="pyInv" placeholder="手開發票，可之後再補" style="width:100%;text-align:right;font-size:1rem;text-transform:uppercase" autocomplete="off"></b></div>
   <div class="invonly"><div class="pay" id="pyInv2Row" hidden><span>第 2 張（免稅）發票號碼</span><b><input type="text" id="pyInv2" placeholder="可之後再補" style="width:100%;text-align:right;font-size:1rem;text-transform:uppercase" autocomplete="off"></b></div></div>
   <div class="quick" id="pyQuick"></div>
-  <div class="row"><button class="btn" id="pyCancel">返回</button><button class="btn good" id="pyDone" style="flex:1;padding:12px;font-size:1.1rem">完成交易</button></div>
+  <div class="row pyAct"><span class="due">應收 <span id="pyDue2">0</span></span><button class="btn" id="pyCancel">返回</button><button class="btn good" id="pyDone" style="flex:1 1 140px;padding:12px;font-size:1.1rem">完成交易</button></div>
 </div></div>
 <div class="modal" id="invModal" hidden><div class="box"><div id="invBody"></div><button class="btn" id="invClose">關閉</button></div></div>
 <div class="toast" id="toast" hidden></div>
@@ -850,7 +855,7 @@ function quickBtns(){const d=payDue(),q=[...new Set([d,Math.ceil(d/100)*100,Math
   $("#pyQuick").innerHTML=q.map(v=>`<button data-v="${v}">${v===d?"剛好 ":""}${money(v)}</button>`).join("");
   $("#pyQuick").querySelectorAll("button").forEach(b=>b.onclick=()=>{pyCash.value=b.dataset.v;payUpd()})}
 function discUpd(){{const v=parseInt($("#pyFinal").value);if(!isNaN(v)){disc.off=Math.max(0,afterPct()-v);$("#pyOff").value=disc.off||""}}document.querySelectorAll("#pyDiscBtns [data-r]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.r===disc.rate&&!$("#pyRate").value));
-  $("#pyDue").textContent=money(payDue());quickBtns();payUpd();refUpd()}
+  $("#pyDue").textContent=$("#pyDue2").textContent=money(payDue());quickBtns();payUpd();refUpd()}
 document.querySelectorAll("#pyDiscBtns [data-r]").forEach(b=>b.onclick=()=>{disc.rate=+b.dataset.r;$("#pyRate").value="";discUpd()});
 $("#pyRate").oninput=()=>{const v=parseFloat($("#pyRate").value);disc.rate=isNaN(v)||v<=0?100:Math.min(100,Math.round(v*10)/10);discUpd()};
 $("#pyOff").oninput=()=>{disc.off=Math.max(0,parseInt($("#pyOff").value)||0);$("#pyFinal").value="";discUpd()};
@@ -858,12 +863,16 @@ $("#pyOff").oninput=()=>{disc.off=Math.max(0,parseInt($("#pyOff").value)||0);$("
 $("#pyFinal").oninput=()=>{if($("#pyFinal").value==="")disc.off=0,$("#pyOff").value="";discUpd()};
 ["pyOff","pyFinal"].forEach(k=>$("#"+k).onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();pyCash.focus()}});
 const pm=$("#payModal"),pyCash=$("#pyCash");
+// 螢幕鍵盤跳出來時，結帳視窗只佔看得到的範圍，不用手動拉
+function fitPay(){const v=window.visualViewport;if(!v)return;pm.style.setProperty("--vvh",v.height+"px");pm.style.top=v.offsetTop+"px"}
+if(window.visualViewport){visualViewport.addEventListener("resize",fitPay);visualViewport.addEventListener("scroll",fitPay)}
+pm.addEventListener("focusin",e=>{if(/INPUT/.test(e.target.tagName))setTimeout(()=>{fitPay();e.target.scrollIntoView({block:"nearest"})},300)});
 $("#checkout").onclick=()=>{
   if(!cart.length){toast("還沒有點商品");return}
   if(isClosed(posStore,today())){toast("今天已經關帳，要請管理者到「日結關帳」重新開帳才能再結帳");return}
   disc={rate:100,off:0};$("#pyRate").value="";$("#pyOff").value="";$("#pyFinal").value="";
   pyCash.value="";$("#pyInv").value="";$("#pyInv2").value="";pyType="2";$("#pyTax").value="";$("#pyTitle").value="";
-  discUpd();pm.hidden=false;$("#pyOff").focus()};   // 門市大多要折讓：一打開就停在折讓
+  discUpd();pm.hidden=false;fitPay();$("#pyOff").focus({preventScroll:true})};   // 門市大多要折讓：一打開就停在折讓
 function payUpd(){const c=parseInt(pyCash.value),ch=isNaN(c)?0:c-payDue(),el=$("#pyChange");
   $("#pyChLbl").textContent=ch<0?"還差":"找零";el.textContent=isNaN(c)?"—":money(Math.abs(ch));el.className=ch<0?"neg":"";
   const dd=due()-afterPct(),al=allowAmt();$("#pySub").textContent=money(due());$("#pyDisc").textContent=dd?"−"+money(dd)+"（"+discTxt()+"）":"0";$("#pyDisc").className=dd?"neg":"";
