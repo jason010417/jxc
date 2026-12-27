@@ -327,9 +327,9 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 
   <section id="v-month" hidden>
     <h2>月報表</h2>
-    <div class="row" style="margin-bottom:8px"><select id="moStore" aria-label="門市"></select><input type="month" id="moMonth" aria-label="月份"></div>
+    <div class="row" style="margin-bottom:8px;flex-wrap:wrap"><select id="moStore" aria-label="門市"></select><input type="month" id="moMonth" aria-label="月份"></div>
     <div class="sum" id="moSum"></div>
-    <div class="tbl"><table><thead><tr><th class="l">品項</th><th>月初</th><th>進貨</th><th>賣出</th><th>原價金額</th><th>實收金額</th><th>平均成交價</th><th>成交價／表訂價</th><th>調整</th><th>月底</th></tr></thead><tbody id="moBody"></tbody><tfoot id="moFoot"></tfoot></table></div>
+    <div class="tbl"><table><thead><tr><th class="l">品項</th><th>月初</th><th>進貨</th><th>賣出</th><th>原價金額</th><th>實收金額</th><th>平均成交價</th><th>成交價／表訂價</th><th class="costonly">成本（含稅）</th><th class="costonly">毛利</th><th class="costonly">毛利率</th><th>調整</th><th>月底</th></tr></thead><tbody id="moBody"></tbody><tfoot id="moFoot"></tfoot></table></div>
     <h2>客層統計（交易筆數）</h2>
     <div class="tbl"><table><thead id="cgHead"></thead><tbody id="cgBody"></tbody></table></div>
   </section>
@@ -364,6 +364,11 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
     <details class="fold" data-fold="發票"><summary>發票</summary><div class="foldbody">
         <label class="card" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="optInv" style="width:20px;height:20px"><span>使用發票功能（手開發票號碼、未稅／稅額、三聯式、免稅品項）。<br><small style="color:var(--muted)">不勾就只算金額，結帳和報表都不顯示發票。只有本會同仁可以改。</small></span></label>
         
+    </div></details>
+    <details class="fold" data-fold="成本"><summary>月報成本：進貨價未稅的材料</summary><div class="foldbody">
+        <p class="hint">月報表的成本用進銷存的進貨價和 BOM 算。進貨價都當作「含稅」；如果有材料的進貨價是「未稅」，把料號填在下面（逗號隔開），成本會自動 ×1.05；空白就都不乘。</p>
+        <div class="row"><input type="text" id="cuIds" list="matList" style="flex:1 1 300px" placeholder="例 207001-001, 207002-001"><button class="btn" id="cuReset">清空</button></div>
+        <datalist id="matList"></datalist><p class="hint" id="cuNames" style="margin-top:6px"></p>
     </div></details>
     <details class="fold" data-fold="員工帳號"><summary>員工帳號（帳號＋密碼）</summary><div class="foldbody">
         <p class="hint">每位員工一組帳號密碼，到任何門市都能登入，登入時選今天在哪間門市；日結報表會列出當天誰上班。權限跟「門市人員」一樣。密碼至少 6 個字，員工登入後可以自己改密碼。</p>
@@ -673,6 +678,7 @@ async function start(){
     const setStore=(s,v,srv)=>{v=v||{};if(srv)SRV[s]=new Set();for(const t of ["sales","receipts","adj","closes","shifts"]){const o={};Object.entries(v[t]||{}).forEach(([k,x])=>{const d=dec(x);if(d){o[k]=d;if(srv)SRV[s].add(t+"/"+k)}});D[s][t]=o}
       OUT.filter(o=>o.path.startsWith("stores/"+s+"/")).forEach(o=>applyLocal(o.path,o.val))};   // 還沒上傳的蓋在上面
     setCat(await KV.get("catalog"));setPicks(await KV.get("picks"));for(const s of myStores())setStore(s,await KV.get("store:"+s));
+    if(isStaff()){CDATA=(await KV.get("costdata"))||null;recost()}
     if(isStaff()&&online()){await Promise.race([syncCatalog().catch(()=>{}),new Promise(r=>setTimeout(r,6000))]);syncXfer().catch(e=>console.warn("調撥同步失敗",e))}
     fdb.ref("jxc/pos/catalog").on("value",s=>{KV.set("catalog",s.val());setCat(s.val());refresh()});
     fdb.ref("jxc/pos/picks").on("value",s=>{KV.set("picks",s.val());setPicks(s.val());refresh()});
@@ -687,8 +693,19 @@ async function start(){
   boot();
 }
 // 本會同仁打開時，把進銷存的成品（品名、分類、單價）同步成門市看得到的商品清單；成本、廠商不會帶過去。
+// 成本（只有本會同仁讀得到）：進銷存的進貨價＋BOM，算法跟進銷存「BOM 設定」一樣，材料有 BOM 就往下展開
+// 進貨價大多已含稅；設定裡列為「未稅」的材料（例如米）成本再 ×1.05
+let CDATA=null,COST={};   // CDATA：{items:[{id,code,name,type,cost}],bom}；COST：{id:{c:每個含稅成本,miss:[缺進價的材料]}}
+const untaxedIds=()=>new Set(Array.isArray(OPT.costUntaxed)?OPT.costUntaxed:[]);   // 預設沒有（使用者 12-27：先不要乘）
+function calcCosts(items,bom,ux){const it={};items.forEach(x=>it[x.id]=x);
+  const one=(id,seen)=>{const b=bom[id],x=it[id]||{};if(!b||!b.length||seen.includes(id))return {c:(+x.cost||0)*(ux.has(id)?1.05:1),miss:x.cost==null||x.cost===""?[x.name||id]:[]};
+    let c=0,miss=[];b.forEach(m=>{const r=one(m.item,[...seen,id]);c+=r.c*m.qty;miss.push(...r.miss)});return {c,miss:[...new Set(miss)]}};
+  const out={};items.forEach(x=>{if(x.type==="成品")out[x.id]=one(x.id,[])});return out}
+const recost=()=>{COST=CDATA?calcCosts(CDATA.items,CDATA.bom,untaxedIds()):{}};
 async function syncCatalog(){
-  const snap=await fdb.ref("jxc/items").get();const out=[];
+  const snap=await fdb.ref("jxc/items").get();const out=[],all=[];
+  snap.forEach(ch=>{const it=dec(ch.val());if(it)all.push(it)});
+  try{const meta=dec((await fdb.ref("jxc/erp/meta").get()).val())||{};CDATA={items:all.map(x=>({id:x.id,code:x.code||"",name:x.name||"",type:x.type||"",cost:x.cost})),bom:meta.bom||{}};KV.set("costdata",CDATA);recost()}catch(e){console.warn("讀不到 BOM 成本",e)}
   snap.forEach(ch=>{const it=dec(ch.val());if(!it||it.off||it.type!=="成品")return;
     out.push({id:it.id,code:it.code||"",name:it.name||"",cat:String(it.cat||"其他").replace(/^\d+\s*/,""),price:+it.price||0,o:typeof it._o==="number"?it._o:0})});
   out.sort((a,b)=>(a.code||"").localeCompare(b.code||"")||a.o-b.o);out.forEach(x=>delete x.o);
@@ -1151,15 +1168,20 @@ function renderMonth(){
     x.lines.forEach((l,i)=>{const v=raws[i]*k,put1=(id,amt)=>{const a=agg[id]=agg[id]||{open:0,inn:0,sold:0,amt:0,adj:0,close:0};a.real=(a.real||0)+amt};
       if(l.parts){const pt=l.parts.reduce((a,p)=>a+(p.amt||0),0);l.parts.forEach(p=>put1(p.id,pt?v*(p.amt||0)/pt:v/l.parts.length))}else put1(l.id,v)})});
   const rows=Object.entries(agg).filter(([,a])=>a.open||a.inn||a.sold||a.adj||a.close).sort((a,b)=>codeOf(a[0]).localeCompare(codeOf(b[0]))||iname(a[0]).localeCompare(iname(b[0])));   // 依料號排列
-  const T={open:0,inn:0,sold:0,amt:0,real:0,adj:0,close:0};rows.forEach(([,a])=>{a.real=a.real||0;for(const k in T)T[k]+=a[k]});
+  // 成本＝賣出數量 × BOM 成本（含稅）；只有本會同仁看得到
+  const showCost=isStaff();recost();document.querySelectorAll(".costonly").forEach(e=>e.hidden=!showCost);let missN=0;
+  rows.forEach(([id,a])=>{const c=COST[id];a.cost=c?Math.round(c.c*a.sold):0;a.miss=c?c.miss:[iname(id)];if(a.sold&&a.miss.length)missN++});
+  const T={open:0,inn:0,sold:0,amt:0,real:0,cost:0,adj:0,close:0};rows.forEach(([,a])=>{a.real=a.real||0;for(const k in T)T[k]+=a[k]});
   const pct=(v,b)=>b>0?Math.round(v/b*100)+"%":"—";
   const cells=(a,id)=>{const avg=a.sold?a.real/a.sold:0,lp=id&&CATM[id]?CATM[id].price:0;
-    return `<td>${a.open}</td><td>${a.inn}</td><td>${a.sold}</td><td>${money(a.amt)}</td><td>${money(Math.round(a.real))}</td><td>${id?(a.sold?money(Math.round(avg)):"—"):""}</td><td>${id?(a.sold?pct(avg,lp):"—"):pct(a.real,a.amt)}</td><td class="${a.adj<0?"neg":""}">${a.adj>0?"+":""}${a.adj}</td><td>${a.close}</td>`};
-  $("#moBody").innerHTML=rows.map(([id,a])=>`<tr><td class="l">${esc(iname(id))}</td>${cells(a,id)}</tr>`).join("")||`<tr><td colspan="10" style="text-align:center">這個月沒有資料</td></tr>`;
-  $("#moFoot").innerHTML=`<tr><td class="l">合計</td>${cells(T)}</tr>`;
+    return `<td>${a.open}</td><td>${a.inn}</td><td>${a.sold}</td><td>${money(a.amt)}</td><td>${money(Math.round(a.real))}</td><td>${id?(a.sold?money(Math.round(avg)):"—"):""}</td><td>${id?(a.sold?pct(avg,lp):"—"):pct(a.real,a.amt)}</td>${showCost?(()=>{const gp=Math.round(a.real)-a.cost,w=id&&a.sold&&a.miss&&a.miss.length?` <span class="pill bad" title="缺進貨價：${esc(a.miss.join("、"))}">缺進價 ${a.miss.length}</span>`:"";
+      return a.sold||!id?`<td>${money(a.cost)}${w}</td><td class="${gp<0?"neg":""}">${money(gp)}</td><td>${a.real>0?Math.round(gp/a.real*100)+"%":"—"}</td>`:"<td>—</td><td>—</td><td>—</td>"})():""}<td class="${a.adj<0?"neg":""}">${a.adj>0?"+":""}${a.adj}</td><td>${a.close}</td>`};
+  $("#moBody").innerHTML=rows.map(([id,a])=>`<tr><td class="l">${esc(iname(id))}</td>${cells(a,id)}</tr>`).join("")||`<tr><td colspan="${showCost?13:10}" style="text-align:center">這個月沒有資料</td></tr>`;
+  $("#moFoot").innerHTML=`<tr><td class="l">合計</td>${cells(T)}</tr>`+(showCost?`<tr><td class="l" colspan="13" style="white-space:normal;color:var(--muted);font-weight:400">成本＝賣出數量 × 進銷存 BOM 成本（材料有 BOM 會往下展開；進貨價當含稅，${(()=>{const u=untaxedIds(),n=CDATA?CDATA.items.filter(x=>u.has(x.id)).map(x=>x.name):[];return n.length?"只有「"+esc(n.join("、"))+"」是未稅、×1.05":"沒有設定未稅材料"})()}，可在設定改）。${Object.keys(COST).length?"":"還沒讀到成本資料，請連上網路重新整理。"}${missN?`有 ${missN} 個品項的材料缺進貨價（標「缺進價」），成本偏低、毛利會偏高，請到進銷存補進貨價。`:""}</td></tr>`:"");
   const sales=ss.flatMap(s=>arr(s,"sales")).filter(x=>!x.void&&x.date>=first&&x.date<=last);
   $("#moSum").innerHTML=[["原價小計",money(sales.reduce((a,x)=>a+(x.sub||x.total),0))],["組合優惠",money(sales.reduce((a,x)=>a+(x.promo||0),0))],["折扣",money(sales.reduce((a,x)=>a+(x.disc||0),0))],["折讓",money(sales.reduce((a,x)=>a+(x.allow||0),0))],["實收",money(sales.reduce((a,x)=>a+x.total,0))],["交易筆數",sales.length],
     ...(INV()?[["未稅銷售額",money(sales.reduce((a,x)=>{const k=taxOf(x);return a+k.taxN+k.taxF},0))],["營業稅",money(sales.reduce((a,x)=>a+taxOf(x).taxT,0))],["三聯式張數",sales.filter(x=>x.itype==="3").length]]:[])].map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join("");
+  if(showCost)$("#moSum").insertAdjacentHTML("beforeend",[["成本（含稅）",money(T.cost)],["毛利",money(Math.round(T.real)-T.cost)],["毛利率",T.real>0?Math.round((T.real-T.cost)/T.real*100)+"%":"—"]].map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join(""));
   $("#cgHead").innerHTML=`<tr><th class="l">客層</th>${ss.map(s=>`<th>${SNAME[s]}</th>`).join("")}${ss.length>1?"<th>合計</th>":""}</tr>`;
   $("#cgBody").innerHTML=[...GROUPS,""].map(g=>{const v=ss.map(s=>sales.filter(x=>x.store===s&&(x.cust||"")===g).length);
     return `<tr><td class="l">${g||"未選"}</td>${v.map(n=>`<td>${n}</td>`).join("")}${ss.length>1?`<td><b>${v.reduce((a,b)=>a+b,0)}</b></td>`:""}</tr>`}).join("");
@@ -1222,7 +1244,7 @@ function renderSet(){
     if(!TB.tabs[ti].name)toast("記得幫這組取名字，收銀畫面才會出現")});
   // 組合優惠
   const partsTxt=c=>(c.parts||[]).map(p=>(CATM[p.id]?CATM[p.id].code:p.id)+"*"+p.qty).join(", ");
-  renderPromo();
+  renderPromo();renderCostSet();
   $("#cbBody").innerHTML=COMBO.map((c,i)=>`<tr data-i="${i}"><td class="l"><b>${esc(c.code)}</b></td><td class="l"><input type="text" value="${esc(c.name)}" data-k="name" style="width:130px"></td><td><input type="number" value="${c.price}" data-k="price" style="width:70px;text-align:right"></td><td><input type="checkbox" data-k="auto"${c.auto!==false?" checked":""} style="width:20px;height:20px" title="點單品湊滿時，結帳會詢問要不要用"></td><td class="l" style="white-space:normal"><input type="text" value="${esc(partsTxt(c))}" data-k="parts" placeholder="103008-003*2" style="width:190px"><br><small style="color:var(--muted)">${(c.parts||[]).map(p=>esc(iname(p.id))+"×"+p.qty).join("、")||"還沒有內容"}</small></td><td><button class="btn" data-cbdel="${i}">刪除</button></td></tr>`).join("")||`<tr><td colspan="6" style="text-align:center">還沒有組合</td></tr>`;
   $("#cbBody").querySelectorAll("input").forEach(inp=>inp.onchange=()=>{const i=+inp.closest("tr").dataset.i,list=JSON.parse(JSON.stringify(COMBO)),c=list[i],k=inp.dataset.k;
     if(k==="name")c.name=inp.value.trim()||c.code;else if(k==="auto")c.auto=inp.checked;else if(k==="price")c.price=Math.max(0,+inp.value||0);
@@ -1238,6 +1260,13 @@ $("#cbAdd").onclick=()=>{let n=1;while(COMBO.some(c=>c.code==="G"+String(n).padS
   const list=[...COMBO,{code,name:"新組合 "+code,price:0,parts:[]}];COMBO=list;put("picks/_combo",list);renderSet()};
 $("#prAdd").onclick=()=>{let n=1;while(PROMO.some(c=>c.code==="Q"+String(n).padStart(2,"0")))n++;const code="Q"+String(n).padStart(2,"0");
   PROMO=[...PROMO,{code,name:"任選 3 件 399",n:3,price:399,at:150,ids:[]}];put("picks/_promo",PROMO);renderSet()};
+function renderCostSet(){const its=CDATA?CDATA.items:[],u=untaxedIds(),byCode=new Map(its.map(x=>[x.code,x]));
+  if(document.activeElement!==$("#cuIds"))$("#cuIds").value=its.filter(x=>u.has(x.id)).map(x=>x.code).join(", ");
+  $("#matList").innerHTML=its.filter(x=>x.type!=="成品").map(x=>`<option value="${esc(x.code)}">${esc(x.name)}</option>`).join("");
+  $("#cuNames").textContent=its.length?(u.size?"目前未稅："+its.filter(x=>u.has(x.id)).map(x=>x.name+"（"+(x.cost==null||x.cost===""?"缺進價":x.cost)+"）").join("、"):"目前沒有未稅材料"):"還沒讀到進銷存的品項，請連上網路重新整理。";
+  $("#cuIds").onchange=()=>{const bad=[],ids=$("#cuIds").value.split(/[,，、\s]+/).filter(Boolean).map(c=>{const x=byCode.get(c.trim());if(!x)bad.push(c);return x&&x.id}).filter(Boolean);
+    if(bad.length)toast("找不到料號："+bad.join("、"));OPT={...OPT,costUntaxed:ids};put("picks/_opt",OPT);recost();renderSet()};
+  $("#cuReset").onclick=()=>{const o={...OPT};delete o.costUntaxed;OPT=o;put("picks/_opt",o);recost();renderSet();toast("已清空，成本都不乘 1.05")}}
 function renderPromo(){
   const codes=P=>(P.ids||[]).map(id=>CATM[id]?CATM[id].code:id).join(", ");
   $("#prBody").innerHTML=PROMO.map((P,i)=>{const nAt=+P.at>0?CAT.filter(x=>x.price===+P.at).length:0;
