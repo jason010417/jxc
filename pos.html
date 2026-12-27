@@ -1005,16 +1005,17 @@ function renderDay(){
 const isClosed=(s,d)=>{const r=D[s]&&D[s].closes[d];return !!(r&&!r.reopened)};
 $("#clDate").value=today();$("#clDate").onchange=renderClose;
 $("#clStore").onchange=()=>{const v=$("#clStore").value;if(myStores().includes(v)){posStore=v;try{localStorage.setItem("jxcpos-store",v)}catch(e){}}renderClose()};
+const codeOf=id=>CATM[id]&&CATM[id].code||"\uffff";   // 沒料號的排最後
 function dayData(s,d){
   const all=arr(s,"sales").filter(x=>x.date===d).sort((a,b)=>a.no-b.no),ok=all.filter(x=>!x.void);
   const sum={total:0,net:0,tax:0,qty:0,n:ok.length,voids:all.length-ok.length,three:ok.filter(x=>x.itype==="3").length,noinv:ok.filter(x=>!x.inv||mixed(x.lines)&&!x.inv2).length};
   ok.forEach(x=>{const k=taxOf(x);sum.total+=x.total;sum.net+=k.taxN+k.taxF;sum.tax+=k.taxT;sum.qty+=x.lines.reduce((a,l)=>a+l.qty,0)});
   sum.sub=ok.reduce((a,x)=>a+(x.sub||x.total),0);sum.disc=ok.reduce((a,x)=>a+(x.disc||0),0);sum.allow=ok.reduce((a,x)=>a+(x.allow||0),0);sum.income=sum.total;
   const invs=ok.flatMap(x=>[x.inv,x.inv2]).filter(Boolean).sort();
-  const items={};ok.forEach(x=>x.lines.forEach(l=>{const a=items[l.name]=items[l.name]||{qty:0,amt:0};a.qty+=l.qty;a.amt+=l.qty*l.price}));
+  const items={};ok.forEach(x=>x.lines.forEach(l=>{const a=items[l.name]=items[l.name]||{qty:0,amt:0,code:codeOf(l.id)};a.qty+=l.qty;a.amt+=l.qty*l.price}));
   const prev=addDay(d,-1),stock=storeItems(s).map(id=>{const o=stockOf(s,id,prev),m=moves(s,id,d,d);return {id,name:iname(id),open:o,inn:m.inn,sold:m.sold,adj:m.adj,close:o+m.inn-m.sold+m.adj}}).filter(r=>r.open||r.inn||r.sold||r.adj||r.close);
   const cust={};ok.forEach(x=>{const g=x.cust||"未選";cust[g]=(cust[g]||0)+1});
-  return {all,ok,sum,invs,items:Object.entries(items).sort((a,b)=>b[1].amt-a[1].amt),stock,cust};
+  return {all,ok,sum,invs,items:Object.entries(items).sort((a,b)=>a[1].code.localeCompare(b[1].code)||a[0].localeCompare(b[0])),stock,cust};
 }
 // 當天誰上班：員工登入紀錄＋有結帳的人
 function shiftsOf(s,d){
@@ -1096,7 +1097,7 @@ function renderMonth(){
   const first=m+"-01",last=fmt(new Date(+m.slice(0,4),+m.slice(5),0)),before=addDay(first,-1),agg={};
   for(const s of ss)for(const id of storeItems(s)){const mv=moves(s,id,first,last),o=stockOf(s,id,before),a=agg[id]=agg[id]||{open:0,inn:0,sold:0,amt:0,adj:0,close:0};
     a.open+=o;a.inn+=mv.inn;a.sold+=mv.sold;a.amt+=mv.amt;a.adj+=mv.adj;a.close+=o+mv.inn-mv.sold+mv.adj}
-  const rows=Object.entries(agg).filter(([,a])=>a.open||a.inn||a.sold||a.adj||a.close).sort((a,b)=>b[1].amt-a[1].amt);
+  const rows=Object.entries(agg).filter(([,a])=>a.open||a.inn||a.sold||a.adj||a.close).sort((a,b)=>codeOf(a[0]).localeCompare(codeOf(b[0]))||iname(a[0]).localeCompare(iname(b[0])));   // 依料號排列
   const T={open:0,inn:0,sold:0,amt:0,adj:0,close:0};rows.forEach(([,a])=>{for(const k in T)T[k]+=a[k]});
   const cells=a=>`<td>${a.open}</td><td>${a.inn}</td><td>${a.sold}</td><td>${money(a.amt)}</td><td class="${a.adj<0?"neg":""}">${a.adj>0?"+":""}${a.adj}</td><td>${a.close}</td>`;
   $("#moBody").innerHTML=rows.map(([id,a])=>`<tr><td class="l">${esc(iname(id))}</td>${cells(a)}</tr>`).join("")||`<tr><td colspan="7" style="text-align:center">這個月沒有資料</td></tr>`;
