@@ -351,7 +351,8 @@ const flowDone=d=>!flowOf(d)||stepN(d)>=flowOf(d).length;
 const docDone=d=>d.kind==='EX'?!!d.returned:flowDone(d);
 const hasStage=kind=>!!FLOW[kind]||kind==='EX';
 // noStock：舊系統就做完、轉系統時才補結案的單，庫存已經在盤點裡，不再加減
-const counts=d=>!d.noStock&&(!STOCK_AT[d.kind]||stepN(d)>=STOCK_AT[d.kind]);
+// 多天外展：還沒到的那幾天先不扣庫存，到了那天才算
+const counts=d=>!d.noStock&&!(d.kind==='EX'&&d.days&&d.date>today())&&(!STOCK_AT[d.kind]||stepN(d)>=STOCK_AT[d.kind]);
 const SVC_NET='網購（蝦皮／官網／7-11）',oldNet=v=>/^\s*網購/.test(v||'')&&v!==SVC_NET;
 function migrate(){(S.customers||[]).forEach(c=>{if(oldNet(c.svc))c.svc=SVC_NET});S.docs.forEach(d=>{if(!FLOW[d.kind]||d.steps)return;const F=FLOW[d.kind];
   d.steps=F.map(()=>({at:d.date,by:''}));if(d.kind==='SO'&&(d.paid||0)<amount(d))d.steps.pop()})}
@@ -675,7 +676,7 @@ function kindHTML(kind){
   const head=`<tr><th>單號</th>${FLOW[kind]?'<th>流程進度</th>':''}${kind==='SO'?'<th>收款</th>':kind==='PO'?'<th>付款</th>':''}<th>日期</th><th>${kind==='SO'?'客戶／調撥地點':k.party}</th><th>品項</th>${k.priced?'<th class="n">金額</th>':''}${kind==='EX'?'<th class="n">銷售金額</th><th class="n">捐款</th><th>狀態</th>':''}</tr>`;
   const rows=docs.map(d=>{const sum=d.lines.filter(l=>kind!=='MO'||l.dir==='out').map(l=>lname(l)+' ×'+fmt(l.qty)).join('、');
     const ps=kind==='SO'||kind==='PO'?payState(d):null;
-    return `<tr class="click" data-doc="${d.no}"><td class="mono">${d.no}${d.xfer?' <span class="pill mid">調撥</span>':''}${d.oem?' <span class="pill mid">代工</span>':''}${d.daily?' <span class="pill mid">平日</span>':''}${d.custom?' <span class="pill warn">客訂</span>':''}</td>${FLOW[kind]?`<td>${progHTML(d)}</td>`:''}${ps?`<td><span class="pill ${ps[1]}">${ps[0]}</span>${d.pays&&d.pays.length?`<br><span class="hint">${esc([...new Set(d.pays.map(p=>p.method))].join('、'))}</span>`:''}</td>`:''}<td>${d.date}${d.arr?`<br><span class="hint">到貨 ${arrText(d)}</span>`:''}</td><td>${d.xfer?esc((d.from||WH)+' → '+d.party):esc(d.party)}</td><td>${kind==='MO'?'完工：':''}${esc(sum)}</td>${k.priced?`<td class="n">${d.xfer?'':money(amount(d))}</td>`:''}${kind==='EX'?`<td class="n">${d.returned?money(exSales(d)):''}</td><td class="n">${d.returned?money(d.donation):''}</td><td>${d.returned?'<span class="pill ok">已歸還</span>':'<span class="pill warn">帶出中</span>'}</td>`:''}</tr>`}).join('');
+    return `<tr class="click" data-doc="${d.no}"><td class="mono">${d.no}${d.xfer?' <span class="pill mid">調撥</span>':''}${d.oem?' <span class="pill mid">代工</span>':''}${d.daily?' <span class="pill mid">平日</span>':''}${d.days?` <span class="pill mid">第 ${d.day}/${d.days} 天</span>`:''}${d.custom?' <span class="pill warn">客訂</span>':''}</td>${FLOW[kind]?`<td>${progHTML(d)}</td>`:''}${ps?`<td><span class="pill ${ps[1]}">${ps[0]}</span>${d.pays&&d.pays.length?`<br><span class="hint">${esc([...new Set(d.pays.map(p=>p.method))].join('、'))}</span>`:''}</td>`:''}<td>${d.date}${d.arr?`<br><span class="hint">到貨 ${arrText(d)}</span>`:''}</td><td>${d.xfer?esc((d.from||WH)+' → '+d.party):esc(d.party)}</td><td>${kind==='MO'?'完工：':''}${esc(sum)}</td>${k.priced?`<td class="n">${d.xfer?'':money(amount(d))}</td>`:''}${kind==='EX'?`<td class="n">${d.returned?money(exSales(d)):''}</td><td class="n">${d.returned?money(d.donation):''}</td><td>${d.returned?'<span class="pill ok">已歸還</span>':'<span class="pill warn">帶出中</span>'}</td>`:''}</tr>`}).join('');
   const body=kind==='EX'?exFormHTML():kind==='MO'?linesBlock(kind,'','use','領用半成品／包材')+linesBlock(kind,'make','out','完工成品（也可以選半成品，例如代工做好的茶包、茶磚）')+'<div class="row"><button type="button" class="btn small" id="bomFill">依 BOM 自動帶入領料</button><span class="hint">先填完工成品和數量，再按這裡，會照 BOM 算出要領的半成品和包材。</span></div>':linesBlock(kind,k.type,'')+(kind==='SO'?linesBlock(kind,'sell','gift','贈品（不算金額、不印在收據上，但會扣庫存）'):'');
   return `<div class="row between"><div><h2>${k.name}</h2><p class="lead">${{PO:'半成品進貨時填一張，數量會自動加進庫存。',MO:'一張單記錄領了哪些半成品、做出多少成品。',EX:'帶出去擺攤時填一張，回來再登記歸還數量、售價和捐款，沒回來的就算外展賣掉。',SO:'出貨給客戶或調撥到其他地點時填一張，收款可以分次登記。'}[kind]}</p></div>
     <button type="button" class="btn primary" id="toggleForm" ${role==='ex'?'hidden':''}>${formOpen?(editing?'取消修改':'收起'):'＋ 新增'+k.short+'單'}</button></div>
@@ -838,6 +839,10 @@ document.addEventListener('submit',e=>{
     if(av){if(av.arr)d.arr=av.arr;else delete d.arr;if(av.arr2)d.arr2=av.arr2;else delete d.arr2}
     if(cu){if(cu.custom){d.custom=true;d.spec=cu.spec;if(!d.pk)d.pk=newKey('p')}else{delete d.custom;delete d.spec}}
     save();const no=d.no;editing=null;formOpen=false;exDaily=false;render();toast('已修改 '+no+'，並留下修改紀錄');openDoc(no);return}
+  if(kind==='EX'&&!exv.daily&&$('#f-exEnd')&&$('#f-exEnd').value>date){const end=$('#f-exEnd').value,ds=[];for(let t=date;t<=end&&ds.length<14;t=dayAfter(t))ds.push(t);
+    let grp=null;ds.forEach((dt,i)=>{const dd={no:nextNo(kind,dt),kind,date:dt,party:party||'—',lines:JSON.parse(JSON.stringify(lines)),returned:false,ev:exv.ev,equip:JSON.parse(JSON.stringify(exv.equip)),day:i+1,days:ds.length};
+      const tk=TAKER[kind]&&$('#f-taker').value.trim();if(tk)dd.taker=tk;grp=grp||dd.no;dd.grp=grp;S.docs.push(dd)});
+    save();formOpen=false;exDaily=false;render();toast('已開 '+ds.length+' 張單（每天一張）');openDoc(grp);return}
   const doc={no:nextNo(kind,date),kind,date,party:party||'—',lines};if(fv){if(fv.fee)doc.fee=fv.fee;if(fv.discount)doc.discount=fv.discount}
   if(kind==='SO'){doc.paid=0;const rd=rdateVal(date);if(rd)doc.rdate=rd;const a=arrVal();if(a.arr)doc.arr=a.arr;if(a.arr2)doc.arr2=a.arr2;
     if($('#f-type').value==='xfer'){doc.xfer=true;if(xfrom&&xfrom!==WH)doc.from=xfrom}}
@@ -1040,6 +1045,8 @@ function dailyItem(){const L=S.items.filter(i=>!i.off&&i.type==='成品');return
 function exFormHTML(){const st=stock(),di=dailyItem();
   return `<div id="exWrap" class="${exDaily?'daily':''}" style="display:flex;flex-direction:column;gap:12px">
     <div class="row"><div class="seg" id="exMode"><button type="button" data-m="0" aria-pressed="${!exDaily}">一般外展</button><button type="button" data-m="1" aria-pressed="${exDaily}">平日外展</button></div><span class="hint">平日外展：品項只有爆米花 100g，設備是零用金、零錢箱、計算機、提籃。</span></div>
+    <label class="f exnd" style="max-width:320px">活動最後一天（兩天以上的活動才填）<input id="f-exEnd" type="date"></label>
+    <p class="hint exnd" style="margin:-6px 0 0">填了會每天各開一張單：每天帶出、當天歸還，隔天再帶出。</p>
     <p class="sub">活動細節</p>
     <label class="f">活動連結<input id="f-evlink" type="url" inputmode="url" placeholder="https://"></label>
     <label class="f">文字說明<textarea id="f-evnote" rows="3" placeholder="時間、地點、聯絡人、注意事項⋯"></textarea></label>
@@ -1076,6 +1083,15 @@ function exFormVal(){
   return {lines,ev:{link:$('#f-evlink').value.trim(),note:$('#f-evnote').value.trim()},equip,daily:exDaily};
 }
 const EQ_POP='鹹甜 2KG 裝爆米花';
+const exNextDay=d=>d.grp?S.docs.find(x=>x.kind==='EX'&&x.grp===d.grp&&x.day===d.day+1):null;
+const dayAfter=t=>{const x=new Date(t+'T12:00:00');x.setDate(x.getDate()+1);return x.toISOString().slice(0,10)};
+document.addEventListener('click',e=>{if(e.target.id!=='exNext')return;const d=curDoc(),nx=S.docs.find(x=>x.no===e.target.dataset.no);if(!d||!nx||!d.returned)return;
+  if(nx.returned){toast('第 '+nx.day+' 天已經登記歸還了，請用「修改這張單」');return}
+  const key=l=>l.other?'o:'+l.name:l.item,ch=[];
+  d.lines.forEach(l=>{const q=(l.ret||0),o=nx.lines.find(x=>key(x)===key(l));if(o){if(o.qty!==q){ch.push(lname(o)+'：'+fmt(o.qty)+' → '+fmt(q));o.qty=q}}else if(q>0){const n={...l,qty:q,ret:0};nx.lines.push(n);ch.push(lname(n)+'：0 → '+fmt(q))}});
+  nx.lines=nx.lines.filter(l=>l.qty>0);
+  if(ch.length){const entry={at:new Date().toLocaleString('zh-TW',{hour12:false}),by:role==='admin'?'管理者':'一般人員',reason:'照第 '+d.day+' 天帶回的數量帶出',changes:ch};(nx.log=nx.log||[]).push(entry);S.audit.unshift({no:nx.no,action:'修改',...entry})}
+  save();render();openDoc(nx.no);toast(ch.length?'已改好第 '+nx.day+' 天的帶出數':'數量一樣，不用改')});
 function popItem(){const L=S.items.filter(i=>!i.off&&/2\s*kg/i.test(i.name)&&/鹹甜/.test(i.name));return L.find(i=>i.type==='半成品')||L[0]}
 const equipText=eq=>(eq||[]).map(e=>eqLabel(e)+(e.note?'('+e.note+')':'')).join('、');
 document.addEventListener('click',e=>{
@@ -1167,12 +1183,13 @@ function openDoc(no){
     ${(d.equip||[]).length?`<p class="sub">設備帶回確認</p><div class="eqlist">${d.equip.map((q,i)=>`<label><input type="checkbox" class="eqb" data-i="${i}" ${q.back?'checked':''}>${esc(eqLabel(q))}${q.note?'（'+esc(q.note)+'）':''}</label>`).join('')}</div>`:''}
     <div class="grid-f"><label class="f">實際收入（現金＋LinePay＋TWQR 實收）<input id="actIn" type="number" min="0" step="any" value="${d.actual??''}" placeholder="點完錢後填"></label><label class="f">捐款金額<input id="donIn" type="number" min="0" step="any" value="${d.donation||0}"></label></div>
     ${d.returned?`<div class="row"><span>${d.actual!=null?`實際收入 <b class="mono">${money(d.actual)}</b>（跟銷售金額差 <b class="mono">${money(d.actual-exSales(d))}</b>），`:''}銷售金額 <b class="mono">${money(exSales(d))}</b>，捐款 <b class="mono">${money(d.donation)}</b>，合計收入 <b class="mono">${money(exSales(d)+(d.donation||0))}</b></span></div>`:''}
-    <div class="row"><button type="button" class="btn primary" id="saveRet">${d.returned?'更新歸還登記':'登記歸還'}</button><span class="hint">（帶出 − 歸還）× 售價 = 銷售金額</span></div></div>`;
+    <div class="row"><button type="button" class="btn primary" id="saveRet">${d.returned?'更新歸還登記':'登記歸還'}</button><span class="hint">（帶出 − 歸還）× 售價 = 銷售金額</span></div>
+    ${(nx=>nx?`<div class="row"><button type="button" class="btn" id="exNext" data-no="${nx.no}" ${d.returned?'':'disabled'}>把第 ${nx.day} 天（${nx.date}）的帶出數改成今天帶回的數量</button>${d.returned?'':'<span class="hint">先登記今天的歸還</span>'}<button type="button" class="link" data-openmo="${nx.no}">打開第 ${nx.day} 天</button></div>`:'')(exNextDay(d))}</div>`;
   action+=payPanel(d);
   if(d.kind==='PO'&&stepN(d)>=2&&role!=='ex')action+=moFromPoPanel(d);
   if(d.kind==='MO'&&d.src)action+=`<p class="hint">來源進貨單：<button type="button" class="link" data-openmo="${esc(d.src)}">${esc(d.src)}</button></p>`;
   $('#overlay').innerHTML=`<div class="sheetbar" data-no="${d.no}">
-    <div class="row between"><b class="mono">${d.no}</b><div class="row">${can('edit')?'<button type="button" class="btn small" id="editDoc">修改這張單</button>':''}${can('del')?'<button type="button" class="btn danger small" id="delDoc">刪除這張單</button>':''}<button type="button" class="btn small" id="closeDoc">關閉</button></div></div>
+    <div class="row between"><b class="mono">${d.no}${d.days?`　<span class="pill mid">第 ${d.day}/${d.days} 天</span>`:''}</b><div class="row">${can('edit')?'<button type="button" class="btn small" id="editDoc">修改這張單</button>':''}${can('del')?'<button type="button" class="btn danger small" id="delDoc">刪除這張單</button>':''}<button type="button" class="btn small" id="closeDoc">關閉</button></div></div>
     ${d.custom?customPanel(d):''}${flowPanel(d)}${action}${logHTML(d)}<div class="row">${d.kind==='SO'&&!d.xfer?`<button type="button" class="btn" id="printInner" title="接單後內部備貨、送貨、對帳用，不含收據">列印內部管理單</button><button type="button" class="btn" id="printDoc" ${stepN(d)<2?'disabled title="按完「備貨完成」才能印給客人的出貨單＋收據"':''}>列印出貨單＋收據（給客人）</button><button type="button" class="btn" id="printQuote" title="同一張單改印成估價報價單，不含收據、已收未收">列印估價報價單</button>${stepN(d)<2?'<span class="hint">出貨單＋收據要按完「備貨完成」才能印。</span>':''}`:`<button type="button" class="btn" id="printDoc">列印${d.xfer?'調撥單（二聯）':''}／存成 PDF</button>`}<span class="hint">列印視窗選 A4、直向；要存 PDF 就在印表機選「另存為 PDF」。</span></div></div>${defaultPaper(d)}`;
   $('#overlay').hidden=false;document.body.style.overflow='hidden';
   if(d.custom)showPhotos(d);
