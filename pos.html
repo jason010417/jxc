@@ -248,6 +248,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 .who b{font-weight:500}
 .who .link{background:none;border:0;color:#c9d6e6;text-decoration:underline;padding:0}
 .sync{font-size:.75rem;color:#c9d6e6}
+.bfbar{background:#fde2dd;color:#8a2a1a;border-radius:6px;padding:2px 8px;font-weight:700;display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}.bfbar input{padding:3px}
 #warnBar{position:sticky;top:0;z-index:50;background:#c0392b;color:#fff;padding:10px 14px;font-weight:700;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #warnBar button{background:#fff;color:#c0392b;border:0;border-radius:6px;padding:6px 14px;font-weight:700;font-size:1rem}
 </style>
@@ -817,15 +818,19 @@ function invRef(lines,type,taxId,title){
 
 
 /* ---------- 收銀 ---------- */
+// 補登交易（只有本會同仁）：BF={date,time}，結帳時用這個日期時間，交易標記 backfill
+let BF=null;const saleDate=()=>BF?BF.date:today();
 let promoOk=new Set(),promoNo=new Set();   // 這一單已同意／不要的優惠代碼
 const newOrder=()=>{promoOk=new Set();promoNo=new Set()};
 let cart=[],sel=-1,buf="",cat="t:0",cust="",posStore=null;
 let tabSel=0;
 function renderPos(){
   if(!posStore||!myStores().includes(posStore)){try{posStore=localStorage.getItem("jxcpos-store")}catch(e){}if(!myStores().includes(posStore))posStore=myStores()[0]}
-  const T=today(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1;
+  const T=saleDate(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1;
   const storeCtl=isStaff()?`<select id="posStore">${STORES.map(s=>`<option value="${s[0]}"${s[0]===posStore?" selected":""}>${s[1]}</option>`).join("")}</select>`:`<b>${SNAME[posStore]}</b>`;
-  $("#info").innerHTML=`<span>門市 ${storeCtl}</span><span>日期 <b>${T}</b>${isClosed(posStore,T)?' <span class="pill bad">今天已關帳</span>':""}</span><span>下一筆序號 <b>${no}</b></span><span>收銀 <b>${esc(ME.name)}</b></span>`;
+  $("#info").innerHTML=`<span>門市 ${storeCtl}</span><span>日期 <b>${T}</b>${isClosed(posStore,T)?' <span class="pill bad">今天已關帳</span>':""}</span><span>下一筆序號 <b>${no}</b></span><span>收銀 <b>${esc(ME.name)}</b></span>${isStaff()?(BF?`<span class="bfbar">補登模式：日期 <input type="date" id="bfDate" value="${BF.date}" max="${today()}"> 時間 <input type="time" id="bfTime" value="${BF.time}"> <button class="btn" id="bfEnd">結束補登</button></span>`:`<button class="btn" id="bfBtn" title="資料不見時，管理者把過去的交易補回去">補登交易</button>`):""}`;
+  if(BF){$("#bfDate").onchange=e=>{BF.date=e.target.value||today();renderPos()};$("#bfTime").onchange=e=>{BF.time=e.target.value||BF.time};$("#bfEnd").onclick=()=>{BF=null;renderPos()}}
+  else if($("#bfBtn"))$("#bfBtn").onclick=()=>{const n=new Date();BF={date:today(),time:pad(n.getHours())+":"+pad(n.getMinutes())};renderPos();toast("補登模式：先選日期和時間，再照平常點商品結帳")};
   const ps=$("#posStore");if(ps)ps.onchange=e=>{posStore=e.target.value;try{localStorage.setItem("jxcpos-store",posStore)}catch(x){}newOrder();cart=[];sel=-1;renderPos()};
   const shown=new Set(PICKS[posStore]||[]);
   const TB=tabsOf(posStore),ctab=TB.tabs.map((x,i)=>[x,i]).filter(([x])=>tabUsed(x));
@@ -941,10 +946,10 @@ function askPromo(then){const ask=promoPlan(cart,new Set(promoAvail().filter(c=>
   const m=$("#promoModal");$("#pmList").innerHTML=ask.map(d=>`<label class="pmRow"><input type="checkbox" value="${esc(d.code)}" checked><span>${esc(d.name)}${d.times>1?" ×"+d.times:""}</span><b class="neg">−${money(d.save)}</b></label>`).join("");
   const done=use=>{m.hidden=true;$("#pmList").querySelectorAll("input").forEach(i=>(use&&i.checked?promoOk:promoNo).add(i.value));renderCart();then()};
   $("#pmYes").onclick=()=>done(true);$("#pmNo").onclick=()=>done(false);$("#pmBack").onclick=()=>{m.hidden=true};m.hidden=false}
-$("#checkout").onclick=()=>{if(cart.length&&!isClosed(posStore,today()))return askPromo(openPay);openPay()};
+$("#checkout").onclick=()=>{if(cart.length&&!isClosed(posStore,saleDate()))return askPromo(openPay);openPay()};
 function openPay(){
   if(!cart.length){toast("還沒有點商品");return}
-  if(isClosed(posStore,today())){toast("今天已經關帳，要請管理者到「日結關帳」重新開帳才能再結帳");return}
+  if(isClosed(posStore,saleDate())){toast(BF?`${BF.date} 已經關帳，請先到「日結關帳」重新開帳再補登`:"今天已經關帳，要請管理者到「日結關帳」重新開帳才能再結帳");return}
   disc={rate:100,off:0};$("#pyRate").value="";$("#pyOff").value="";$("#pyFinal").value="";
   pyCash.value="";$("#pyInv").value="";$("#pyInv2").value="";pyType="2";$("#pyTax").value="";$("#pyTitle").value="";
   discUpd();pm.hidden=false;fitPay();$("#pyOff").focus({preventScroll:true})};   // 門市大多要折讓：一打開就停在折讓
@@ -976,11 +981,11 @@ $("#pyDone").onclick=async()=>{
   if(inv&&inv===inv2){toast("兩張發票的號碼不能一樣");return}
   for(const v of [inv,inv2])if(v){const dup=findInv(v);if(dup){toast(`發票號碼 ${v} 已經用在 ${SNAME[dup.store]} ${dup.date.slice(5)} 第 ${dup.no} 筆`);return}}
   const after=payDue(),k=discTax(cart,after);
-  const PL=promoPlan(cart,promoOk),T=today(),n=new Date(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1,id=newId();
-  const sale={id,store:posStore,date:T,time:pad(n.getHours())+":"+pad(n.getMinutes()),no,lines:(()=>{const nt=lineNets(cart,PL);return cart.map((l,i)=>nt[i]!==l.qty*l.price?{...l,net:nt[i]}:{...l})})(),sub:due(),promo:PL.save,deals:PL.deals,disc:base()-afterPct(),discTxt:discTxt(),allow:allowAmt(),total:after,cust,inv,inv2,itype:pyType,taxId:pyType==="3"?taxId:"",title:pyType==="3"?$("#pyTitle").value.trim():"",taxN:k.net,taxT:k.tax,taxF:k.F,void:false,by:ME.name,email:ME.email};
+  const PL=promoPlan(cart,promoOk),T=saleDate(),n=new Date(),no=arr(posStore,"sales").filter(x=>x.date===T).length+1,id=newId();
+  const sale={id,store:posStore,date:T,time:BF?BF.time:pad(n.getHours())+":"+pad(n.getMinutes()),no,...(BF?{backfill:{by:ME.name,at:new Date().toISOString()}}:{}),lines:(()=>{const nt=lineNets(cart,PL);return cart.map((l,i)=>nt[i]!==l.qty*l.price?{...l,net:nt[i]}:{...l})})(),sub:due(),promo:PL.save,deals:PL.deals,disc:base()-afterPct(),discTxt:discTxt(),allow:allowAmt(),total:after,cust,inv,inv2,itype:pyType,taxId:pyType==="3"?taxId:"",title:pyType==="3"?$("#pyTitle").value.trim():"",taxN:k.net,taxT:k.tax,taxF:k.F,void:false,by:ME.name,email:ME.email};
   paying=true;const ok=await put(`stores/${posStore}/sales/${id}`,sale);paying=false;
   if(!ok)return;
-  pm.hidden=true;newOrder();cart=[];sel=-1;buf="";cust="";dirty=false;toast(`第 ${no} 筆交易完成`);renderPos();
+  pm.hidden=true;newOrder();cart=[];sel=-1;buf="";cust="";dirty=false;toast(BF?`已補登 ${T} ${sale.time} 第 ${no} 筆`:`第 ${no} 筆交易完成`);renderPos();
 };
 function findInv(v,exceptId,exceptKey){for(const s of myStores())for(const x of arr(s,"sales")){if(x.id===exceptId){const o=exceptKey==="inv"?"inv2":"inv";if(x[o]===v)return x;continue}if(x.inv===v||x.inv2===v)return x}return null}
 
@@ -1064,7 +1069,7 @@ function renderDay(){
   const canVoid=x=>!isVenue()&&(isStaff()||x.date===today());
   const one=(x,k,ph)=>isVenue()||x.void?(x[k]?esc(x[k]):'<span class="pill no">未填</span>'):`<input type="text" value="${esc(x[k]||"")}" data-inv="${esc(x.id)}" data-k="${k}" data-s="${x.store}" placeholder="${ph}" style="width:130px;text-transform:uppercase" autocomplete="off" aria-label="發票號碼">`;
   const invCell=x=>mixed(x.lines)||x.inv2?`<div style="display:flex;flex-direction:column;gap:2px"><small>應稅</small>${one(x,"inv","應稅發票號碼")}<small>免稅</small>${one(x,"inv2","免稅發票號碼")}</div>`:one(x,"inv","輸入發票號碼");
-  $("#dyBody").innerHTML=list.map(x=>`<tr style="${x.void?"opacity:.5;text-decoration:line-through":""}"><td class="l">${x.no}</td><td class="l">${f2?x.date.slice(5).replace("-","/")+" ":""}${x.time}</td><td class="l invonly">${INV()?invCell(x):""}</td><td class="l">${SNAME[x.store]}</td><td class="l" style="white-space:normal">${x.lines.map(l=>esc(l.name||iname(l.id))+" ×"+l.qty).join("、")}</td><td>${money(x.total)}${x.disc||x.allow||x.promo?`<span class="taxline">原價 ${money(x.sub)}${x.promo?"・優惠 −"+money(x.promo):""}${x.disc?"・折扣 "+esc(x.discTxt||"")+" −"+money(x.disc):""}${x.allow?"・折讓 −"+money(x.allow):""}</span>`:""}${INV()?`<span class="taxline">未稅 ${money(taxOf(x).taxN+taxOf(x).taxF)}／稅 ${money(taxOf(x).taxT)}</span>`:""}</td><td class="l">${x.cust||"—"}</td><td>${INV()?`<button class="btn" data-ref="${esc(x.id)}" data-s="${x.store}" style="margin-right:4px">${x.itype==="3"?"三聯":"二聯"}</button>`:""}${!x.void&&canVoid(x)?`<button class="btn" data-void="${esc(x.id)}" data-s="${x.store}">作廢</button>`:x.void?'<span class="pill bad">已作廢</span>':""}${isStaff()?` <button class="btn" data-sdel="${esc(x.id)}" data-s="${x.store}">刪除</button>`:""}</td></tr>`).join("")||`<tr><td colspan="8" style="text-align:center">${f2?"找不到這個發票號碼":"這天沒有交易"}</td></tr>`;
+  $("#dyBody").innerHTML=list.map(x=>`<tr style="${x.void?"opacity:.5;text-decoration:line-through":""}"><td class="l">${x.no}${x.backfill?`<br><span class="pill no" title="${esc(x.backfill.by)} 補登">補登</span>`:""}</td><td class="l">${f2?x.date.slice(5).replace("-","/")+" ":""}${x.time}</td><td class="l invonly">${INV()?invCell(x):""}</td><td class="l">${SNAME[x.store]}</td><td class="l" style="white-space:normal">${x.lines.map(l=>esc(l.name||iname(l.id))+" ×"+l.qty).join("、")}</td><td>${money(x.total)}${x.disc||x.allow||x.promo?`<span class="taxline">原價 ${money(x.sub)}${x.promo?"・優惠 −"+money(x.promo):""}${x.disc?"・折扣 "+esc(x.discTxt||"")+" −"+money(x.disc):""}${x.allow?"・折讓 −"+money(x.allow):""}</span>`:""}${INV()?`<span class="taxline">未稅 ${money(taxOf(x).taxN+taxOf(x).taxF)}／稅 ${money(taxOf(x).taxT)}</span>`:""}</td><td class="l">${x.cust||"—"}</td><td>${INV()?`<button class="btn" data-ref="${esc(x.id)}" data-s="${x.store}" style="margin-right:4px">${x.itype==="3"?"三聯":"二聯"}</button>`:""}${!x.void&&canVoid(x)?`<button class="btn" data-void="${esc(x.id)}" data-s="${x.store}">作廢</button>`:x.void?'<span class="pill bad">已作廢</span>':""}${isStaff()?` <button class="btn" data-sdel="${esc(x.id)}" data-s="${x.store}">刪除</button>`:""}</td></tr>`).join("")||`<tr><td colspan="8" style="text-align:center">${f2?"找不到這個發票號碼":"這天沒有交易"}</td></tr>`;
   $("#dyBody").querySelectorAll("[data-sdel]").forEach(b=>delBtn(b,`stores/${b.dataset.s}/sales/${b.dataset.sdel}`,"已刪除這筆交易"));
   $("#dyBody").querySelectorAll("[data-void]").forEach(b=>{let armed=false;b.onclick=async()=>{if(!armed){armed=true;b.textContent="再按一次確認";return}
     const x={...D[b.dataset.s].sales[b.dataset.void],void:true,voidBy:ME.name,voidAt:new Date().toISOString()};b.disabled=true;
