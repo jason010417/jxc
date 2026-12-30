@@ -675,6 +675,8 @@ auth.onAuthStateChanged(async u=>{
 async function start(){
   gate("<h2>門市 POS</h2><p>讀取資料中…</p>");
   try{
+    // 請瀏覽器把這個網站的資料標成「保留」，空間不夠時不要自動清掉待上傳和本機備份
+    try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
     OUT=(await KV.get("outbox"))||[];
     JR=(await KV.get("journal"))||{};{const lim=Date.now()-60*864e5;let ch=false;for(const k in JR)if(JR[k].at<lim){delete JR[k];ch=true}if(ch)saveJR()}
     const setCat=raw=>{CAT=dec(raw)||[];CATM=Object.fromEntries(CAT.map(x=>[x.id,x]))};
