@@ -782,7 +782,7 @@ function showPartyInfo(){
   if(!c){box.className='pinfo miss';box.innerHTML=`<span style="font-size:14px;color:var(--fg)">資料裡沒有「${esc(name)}」。</span>${can('contactAdd')?`<button type="button" class="btn small" id="quickAdd">新增成${isSO?'顧客':'廠商'}</button>`:''}`;return}
   box.className='pinfo';
   box.innerHTML=isSO?f('客戶編號',c.code)+f('服務類型',c.svc)+f('來源',c.src)+f('承辦人',c.contact)+f('承辦電話',c.phone)+f('統一編號',c.taxId)+f('抬頭',c.title)+f('E-mail',c.email)+f('收件人',c.recv)+f('收件電話',c.recvPhone)+f('送貨地址',c.addr,'full')
-    :f('廠商編號',c.code)+f('服務類型',c.svc)+f('聯絡人',c.contact)+f('聯絡電話',c.phone)+f('統一編號',c.taxId)+f('E-mail',c.email)+f('LINE',c.line)+(c.bank?f('匯款帳戶',[c.bank,c.branch,c.bankCode,c.acctName,c.acct].filter(Boolean).join(' '),'full'):'');
+    :f('廠商編號',c.code)+f('服務類型',c.svc)+f('聯絡人',c.contact)+f('聯絡電話',c.phone)+f('統一編號',c.taxId)+f('E-mail',c.email)+f('LINE',c.line)+(c.bank?f('匯款帳戶',[c.bank,c.branch,c.bankCode,c.acctName,c.acct].filter(Boolean).join(' '),'full'):'')+(c.rule?`<div class="full"><span>進貨規則</span><span style="white-space:pre-wrap">${esc(c.rule)}</span></div>`:'');
 }
 let pendingName='';
 document.addEventListener('input',e=>{if(e.target.id==='f-party')showPartyInfo()});
@@ -1707,6 +1707,7 @@ function contactsHTML(){
       ${isC?`<label class="f">客戶來源<select id="c-src">${srcOpts}</select></label>`:`<label class="f">廠商名稱首字注音<input id="c-zy" placeholder="例如：ㄅ" maxlength="2"></label>`}
       ${F.filter(f=>f[0]!=='code'&&f[0]!=='src').map(([k,t])=>k==='svc'?`<label class="f">${t}<input id="c-svc" list="c-svcs" placeholder="可選擇或自己輸入"><datalist id="c-svcs">${svcOptions(isC).map(o=>`<option value="${esc(o)}">`).join('')}</datalist></label>`:`<label class="f">${t}<input id="c-${k}"></label>`).join('')}
     </div>
+    ${isC?'':`<label class="f" style="margin-top:8px">進貨規則／備註（開採購單時會顯示）<textarea id="c-rule" rows="6" style="width:100%;resize:vertical;font:inherit;padding:8px" placeholder="例如：最低訂購量、幾天前要下訂、運費怎麼算、付款方式、哪些商品要另外叫貨"></textarea></label>`}
     <p class="err" id="c-err"></p>
     <div class="row"><button type="submit" class="btn primary" id="cSave">存檔</button><button type="button" class="btn" id="cNew" hidden>改成新增</button><button type="button" class="btn" id="cDel" hidden style="color:var(--bad,#b42318)">刪除這筆</button><span class="hint" id="c-codehint">編號會自動產生</span></div>
   </form>
@@ -1719,10 +1720,10 @@ function contactsHTML(){
 }
 function fillContact(n){
   const isC=cSide==='C',c=(isC?S.customers:S.vendors)[n],F=isC?CF:VF;if(!c)return;
-  $('#cForm').hidden=false;const ro=!can('contactEdit');$('#cForm').querySelectorAll('input,select').forEach(el=>el.disabled=ro);$('#cSave').hidden=ro;
+  $('#cForm').hidden=false;const ro=!can('contactEdit');$('#cForm').querySelectorAll('input,select,textarea').forEach(el=>el.disabled=ro);$('#cSave').hidden=ro;
   $('#c-idx').value=n;$('#cTitle').textContent=(ro?'查看 ':'修改 ')+c.code+' '+c.name;$('#cNew').hidden=false;$('#cDel').hidden=role!=='admin';$('#c-codeBox').hidden=role!=='admin';$('#c-codehint').textContent=role==='admin'?'可以改編號，單據是用名稱對應，不受影響':'編號 '+c.code+' 不會變';
   F.forEach(([k])=>{const el=$('#c-'+k);if(el)el.value=c[k]||''});
-  if(isC){const s=(SEED.sources||[]).find(x=>x[1]===c.src);if(s)$('#c-src').value=s[0]}else $('#c-zy').value=c.zy||'';
+  if(isC){const s=(SEED.sources||[]).find(x=>x[1]===c.src);if(s)$('#c-src').value=s[0]}else{$('#c-zy').value=c.zy||'';$('#c-rule').value=c.rule||''}
   $('#cForm').scrollIntoView({behavior:'smooth',block:'start'});
 }
 document.addEventListener('click',e=>{
@@ -1745,10 +1746,10 @@ document.addEventListener('submit',e=>{
   if(idx!==''){const old=list[+idx];if(role!=='admin'||!v.code)v.code=old.code;else if(v.code!==old.code&&list.some((x,i)=>i!==+idx&&x.code===v.code)){err.textContent='編號「'+v.code+'」已經有人用了。';return}}
   if(isC){const s=(SEED.sources||[]).find(x=>x[0]===$('#c-src').value)||['O','其他'];v.src=s[1];
     if(idx===''){const p=s[0]+'-'+today().replace(/-/g,'')+'-';v.code=p+String(S.customers.filter(c=>c.code.startsWith(p)).length+1).padStart(3,'0')}}
-  else{v.zy=$('#c-zy').value.trim();
+  else{v.zy=$('#c-zy').value.trim();v.rule=$('#c-rule').value.trim();if(!v.rule)delete v.rule;
     if(idx===''){if(!v.zy){err.textContent='請填廠商名稱首字注音，用來產生廠商編號。';return}
       const n=S.vendors.filter(x=>x.code.startsWith(v.zy)).length+1;v.code=v.zy+String(n).padStart(3,'0')}}
-  if(idx===''){list.push(v);toast('已新增 '+v.code+' '+v.name)}else{const old=list[+idx];if(old.name!==v.name)S.docs.forEach(d=>{if(d.party===old.name&&d.kind===(isC?'SO':'PO'))d.party=v.name});Object.assign(old,v);toast('已更新 '+old.name)}
+  if(idx===''){list.push(v);toast('已新增 '+v.code+' '+v.name)}else{const old=list[+idx];if(old.name!==v.name)S.docs.forEach(d=>{if(d.party===old.name&&d.kind===(isC?'SO':'PO'))d.party=v.name});Object.assign(old,v);if(!isC&&!v.rule)delete old.rule;toast('已更新 '+old.name)}
   save();render();
   if(pendingName){toast('已新增，回到'+(isC?'銷貨':'採購')+'單繼續填');const back=isC?'SO':'PO';pendingName='';formOpen=true;go(back);$('#f-party').value=v.name;showPartyInfo()}
 });
