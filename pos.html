@@ -43,9 +43,21 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .who{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:.85rem}
 .who select{background:#ffffff1a;border:1px solid #ffffff40;border-radius:6px;padding:4px 6px;color:#fff;max-width:220px}
 .who select option{color:#000}
-nav.tabs{display:flex;gap:2px;overflow-x:auto;padding-block:0}
-nav.tabs button{flex:0 0 auto;border:0;background:none;color:#c9d6e6;padding:8px 14px;border-bottom:3px solid transparent;font-weight:500}
-nav.tabs button[aria-selected="true"]{color:#fff;border-bottom-color:var(--tab)}
+/* 左上角選單（點開側邊欄，像 Claude 的收放） */
+.menuBtn{margin-left:auto;width:40px;height:34px;border:1px solid #ffffff55;border-radius:8px;background:none;display:grid;place-items:center;padding:0;flex:0 0 auto}
+.menuBtn span{width:18px;height:14px;border:2px solid #fff;border-radius:3px;position:relative;display:block}
+.menuBtn span::before{content:"";position:absolute;right:4px;top:0;bottom:0;border-left:2px solid #fff}
+.curV{font-weight:700;color:#fff;background:#ffffff1f;border-radius:6px;padding:2px 10px}
+.scrim{position:fixed;inset:0;background:#0006;z-index:20}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(280px,82vw);background:var(--dark);color:#fff;z-index:21;display:flex;flex-direction:column;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 16px;transform:translateX(105%);transition:transform .2s;overflow-y:auto;box-shadow:-4px 0 16px #0005}
+body.dopen .drawer{transform:none}
+.dhead .menuBtn{margin-left:0}
+.dhead{display:flex;align-items:center;flex-direction:row-reverse;justify-content:space-between;font-size:1.1rem}
+nav.tabs{display:flex;flex-direction:column;gap:4px}
+nav.tabs button{border:0;background:none;color:#dfe8f3;padding:14px 14px;border-radius:8px;text-align:left;font-size:1.1rem;font-weight:500}
+nav.tabs button[aria-selected="true"]{color:#fff;background:#ffffff26;box-shadow:inset 4px 0 0 var(--tab)}
+.drawer .who{margin:auto 0 0;flex-direction:column;align-items:stretch;gap:10px;border-top:1px solid #ffffff33;padding-top:12px;font-size:.95rem}
+.drawer .who .link,.drawer .who a.link{display:block;text-align:left;padding:10px 4px;font-size:1rem}
 main{padding-block:10px 40px}
 .info{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:.85rem;color:var(--muted);margin-bottom:8px}
 .info b{color:var(--fg);font-weight:500}
@@ -263,10 +275,15 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 <body>
 <header class="bar">
   <div class="in pad">
-    <h1>門市 POS</h1><span class="sync" id="sync">連線中…</span><button class="upbtn" id="upBtn" hidden>上傳</button>
-    <div class="who" id="who"></div>
+    <h1>門市 POS</h1><span class="curV" id="curV"></span><span class="sync" id="sync">連線中…</span><button class="upbtn" id="upBtn" hidden>上傳</button>
+    <button class="menuBtn" id="menuBtn" aria-label="開啟選單" aria-expanded="false"><span></span></button>
   </div>
-  <nav class="tabs pad" id="tabs" role="tablist"></nav>
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer" id="drawer" aria-label="選單">
+    <div class="dhead"><button class="menuBtn" id="menuClose" aria-label="收起選單"><span></span></button><b>門市 POS</b></div>
+    <nav class="tabs" id="tabs" role="tablist"></nav>
+    <div class="who" id="who"></div>
+  </aside>
 </header>
 
 <main class="pad" id="app">
@@ -750,12 +767,15 @@ const storeItems=s=>[...new Set([...(PICKS[s]||[]),...arr(s,"sales").flatMap(x=>
   .sort((a,b)=>{const ca=CATM[a]?CATM[a].code||"":"\uffff",cb=CATM[b]?CATM[b].code||"":"\uffff";return ca.localeCompare(cb)||iname(a).localeCompare(iname(b))});   // 依料號排列
 
 /* ---------- 分頁 ---------- */
+function menu(o){document.body.classList.toggle("dopen",o);$("#scrim").hidden=!o;$("#menuBtn").setAttribute("aria-expanded",o)}
+$("#menuBtn").onclick=()=>menu(true);$("#menuClose").onclick=()=>menu(false);$("#scrim").onclick=()=>menu(false);
 const VIEWS=[["pos","收銀"],["in","進貨"],["stock","庫存盤點"],["day","今日交易"],["close","日結關帳"],["month","月報表"],["set","設定"]];
 function allowed(){return VIEWS.filter(([k])=>isVenue()?["stock","day","close","month"].includes(k):k!=="set"||isStaff())}
 function boot(){
   const al=allowed();if(!al.find(v=>v[0]===view))view=al[0][0];
   $("#tabs").innerHTML=al.map(([k,n])=>`<button role="tab" data-v="${k}" aria-selected="${k===view}">${n}</button>`).join("");
-  $("#tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{view=b.dataset.v;try{localStorage.setItem("jxcpos-view",view)}catch(e){}boot()});
+  $("#tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{view=b.dataset.v;try{localStorage.setItem("jxcpos-view",view)}catch(e){}menu(false);boot()});
+  $("#curV").textContent=(al.find(v=>v[0]===view)||[,""])[1];
   VIEWS.forEach(([k])=>$("#v-"+k).hidden=k!==view);
   ({pos:renderPos,in:renderIn,stock:renderStock,day:renderDay,close:renderClose,month:renderMonth,set:renderSet})[view]();
 }
