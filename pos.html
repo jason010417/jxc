@@ -83,7 +83,7 @@ main{padding-block:10px 40px}
 .total .arrows{display:flex;gap:6px}
 .total .arrows button{width:38px;height:38px;border-radius:50%;border:0;background:#e2563f;color:#fff;font-size:1.1rem;font-weight:700}
 /* 客層與數字鍵已拿掉（使用者 2027-01-02）：買幾個就點幾下，選一列可 −1／＋1 */
-.acts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 1.6fr;gap:6px;padding:6px}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 1.6fr;gap:6px;padding:6px}
 .acts button{border:0;border-radius:6px;padding:14px 0;font-size:1.3rem;font-weight:700;background:var(--key);color:var(--key-fg)}
 .acts .dk{background:var(--dark);color:#fff;font-size:1.05rem}
 .acts .ok{background:var(--ok);color:var(--ok-fg);font-size:1.6rem}
@@ -96,7 +96,7 @@ main{padding-block:10px 40px}
 .cust .note{grid-column:1/-1;font-size:.78rem;color:var(--muted);padding:2px}
 
 .cats{display:flex;gap:4px;padding:6px;overflow-x:auto}
-.cats button{flex:0 0 auto;border:0;border-radius:4px;padding:9px 14px;background:var(--tab-off);color:#fff;font-weight:500}
+.cats button{flex:0 0 auto;border:0;border-radius:4px;padding:13px 14px;background:var(--tab-off);color:#fff;font-weight:500}
 .cats button[aria-pressed="true"]{background:var(--tab)}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:0 6px 6px;max-height:480px;overflow:auto}
 @media (max-width:480px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -221,6 +221,11 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
 .note{border:1px dashed var(--line);border-radius:8px;padding:10px 12px;font-size:.86rem;color:var(--muted);margin-top:14px;background:var(--surface)}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--good);color:#fff;padding:10px 18px;border-radius:8px;font-weight:700;z-index:30}
 .neg{color:var(--bad)}
+/* 電腦版（滑鼠操作）：所有按鍵放大 1.2 倍 */
+@media (hover:hover) and (pointer:fine){
+  button,.btn,select{zoom:1.2}
+  .grid{max-height:560px}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 #printArea{display:none}
 .noinv .invonly{display:none!important}
@@ -297,8 +302,7 @@ select,input[type=date],input[type=month],input[type=number],input[type=text],in
         <div class="cartbox"><table><thead><tr><th>序</th><th>商品名稱</th><th>單價</th><th>數量</th><th>金額</th></tr></thead><tbody id="cartBody"></tbody></table><div class="empty" id="cartEmpty">點商品開始結帳</div></div>
         <div class="total"><span>應收</span><b id="cartTotal">0</b><span class="arrows"><button id="up" aria-label="上一列">▲</button><button id="down" aria-label="下一列">▼</button></span></div>
         <div class="acts" id="acts">
-          <button id="minus" aria-label="選取的這列減一個">−1</button><button id="plus" aria-label="選取的這列加一個">＋1</button>
-          <button id="remove" class="dk">刪除此列</button><button id="restart" class="dk">重開</button>
+                <button id="remove" class="dk">刪除此列</button><button id="restart" class="dk">重開</button>
           <button class="ok" id="checkout">結帳</button>
         </div>
       </div>
@@ -929,9 +933,6 @@ document.querySelectorAll(".keys [data-k]").forEach(b=>b.onclick=()=>{const k=b.
   else if(buf.length<4)buf+=k;renderCart()});
 $("#up").onclick=()=>{if(cart.length){sel=Math.max(0,sel-1);renderCart()}};
 $("#down").onclick=()=>{if(cart.length){sel=Math.min(cart.length-1,sel+1);renderCart()}};
-// 選取的那一列 −1／＋1（沒選就用最後一列）；減到 0 就刪掉
-const bump=d=>{if(!cart.length)return;if(sel<0)sel=cart.length-1;cart[sel].qty+=d;if(cart[sel].qty<=0){cart.splice(sel,1);sel=Math.min(sel,cart.length-1)}renderCart()};
-$("#minus").onclick=()=>bump(-1);$("#plus").onclick=()=>bump(1);
 $("#remove").onclick=()=>{if(sel>=0){cart.splice(sel,1);sel=Math.min(sel,cart.length-1);renderCart()}};
 $("#restart").onclick=()=>{newOrder();cart=[];sel=-1;buf="";cust="";renderCart()};
 document.querySelectorAll("#cust [data-g]").forEach(b=>b.onclick=()=>{cust=cust===b.dataset.g?"":b.dataset.g;renderCart()});
